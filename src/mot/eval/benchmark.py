@@ -1,0 +1,225 @@
+"""Sequence-level evaluation with the ``motmetrics`` package.
+
+``mot.eval.metrics`` is a readable re-implementation; this module is the
+reference used for the final numbers. It follows the MOT16 protocol in two
+ways the simple version does not:
+
+* **Distractors are not penalised.** Ground-truth classes 2, 7, 8 and 12
+  (person on vehicle, static person, distractor, reflection) are people the
+  benchmark does not score. A prediction that lands on one is removed before
+  scoring instead of being counted as a false positive.
+* **Correspondences persist.** A ground-truth person keeps their previous
+  predicted ID while the overlap holds, rather than being re-solved from
+  scratch every frame, which is how CLEAR-MOT defines an identity switch.
+
+It also reports IDF1 (Ristani et al., 2016), which scores how long each
+person keeps one ID and is the measure closest to the rubric's question.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+
+import numpy as np
+
+from ..data.mot16 import AMBIGUOUS_CLASSES, Sequence, parse_annotations
+from ..track.tracker import _assign, iou_matrix
+
+#: A prediction must overlap ground truth by this much to count as a hit.
+IOU_THRESHOLD = 0.5
+
+
+@dataclass
+class GroundTruth:
+    """Per-frame scored targets and unscored distractors."""
+
+    targets: dict[int, tuple[np.ndarray, list[int], np.ndarray]]  # boxes, ids, visibility
+    distractors: dict[int, np.ndarray]
+
+
+def load_ground_truth(sequence: Sequence, frames: set[int] | None = None) -> GroundTruth:
+    annotations = parse_annotations(sequence.root / "gt" / "gt.txt")
+    targets: dict[int, list] = {}
+    distractors: dict[int, list] = {}
+    for a in annotations:
+        if frames is not None and a.frame not in frames:
+            continue
+        if a.is_target:
+            targets.setdefault(a.frame, []).append(a)
+        elif a.class_id in AMBIGUOUS_CLASSES:
+            distractors.setdefault(a.frame, []).append(a.box.as_xyxy())
+    return GroundTruth(
+        targets={
+            f: (
+                np.array([a.box.as_xyxy() for a in anns], dtype=np.float32),
+                [a.track_id for a in anns],
+                np.array([a.visibility for a in anns], dtype=np.float32),
+            )
+            for f, anns in targets.items()
+        },
+        distractors={f: np.array(b, dtype=np.float32) for f, b in distractors.items()},
+    )
+
+
+def drop_distractor_hits(
+    gt_boxes: np.ndarray, distractor_boxes: np.ndarray, pred_boxes: np.ndarray
+) -> np.ndarray:
+    """Indices of predictions to keep after removing those on distractors.
+
+    Predictions are matched jointly against targets and distractors; any
+    matched to a distractor is dropped, as in the MOT16 development kit.
+    """
+    keep = np.ones(len(pred_boxes), dtype=bool)
+    if len(distractor_boxes) == 0 or len(pred_boxes) == 0:
+        return np.flatnonzero(keep)
+    everyone = np.concatenate([gt_boxes.reshape(-1, 4), distractor_boxes.reshape(-1, 4)])
+    overlap = iou_matrix(everyone, pred_boxes)
+    for row, col in _assign(1.0 - overlap):
+        if row >= len(gt_boxes) and overlap[row, col] >= IOU_THRESHOLD:
+            keep[col] = False
+    return np.flatnonzero(keep)
+
+
+@dataclass
+class TargetReport:
+    """How well one ground-truth person is followed by one predicted ID."""
+
+    gt_id: int
+    gt_frames: int
+    visible_frames: int          # frames with visibility >= 0.25
+    best_pred_id: int | None
+    covered_frames: int          # frames the best ID is on this person
+    covered_visible: int
+    pred_ids_used: int           # distinct predicted IDs ever on this person
+    switches: int
+    #: Frames where the best ID is on someone else: the merge failure mode.
+    foreign_frames: int
+
+    @property
+    def coverage(self) -> float:
+        return self.covered_frames / self.gt_frames if self.gt_frames else 0.0
+
+    @property
+    def visible_coverage(self) -> float:
+        return self.covered_visible / self.visible_frames if self.visible_frames else 0.0
+
+
+@dataclass
+class SequenceReport:
+    sequence: str
+    frames: int
+    mota: float
+    motp: float          # mean IoU of matched pairs
+    idf1: float
+    precision: float
+    recall: float
+    false_positives: int
+    misses: int
+    id_switches: int
+    mostly_tracked: int
+    mostly_lost: int
+    gt_ids: int
+    pred_ids: int
+    targets: list[TargetReport]
+
+    def summary(self) -> dict:
+        data = asdict(self)
+        data.pop("targets")
+        return data
+
+
+def evaluate(
+    sequence: Sequence,
+    predictions: dict[int, tuple[np.ndarray, list[int]]],
+    frames: list[int],
+) -> SequenceReport:
+    """Score ``frame -> (boxes, ids)`` predictions over ``frames``."""
+    import motmetrics as mm
+
+    gt = load_ground_truth(sequence, set(frames))
+    accumulator = mm.MOTAccumulator(auto_id=False)
+    visibility: dict[tuple[int, int], float] = {}
+    pred_ids_seen: set[int] = set()
+
+    for frame in frames:
+        gt_boxes, gt_ids, vis = gt.targets.get(
+            frame, (np.zeros((0, 4), np.float32), [], np.zeros(0))
+        )
+        for gid, v in zip(gt_ids, vis, strict=True):
+            visibility[(frame, gid)] = float(v)
+        pred_boxes, pred_ids = predictions.get(frame, (np.zeros((0, 4), np.float32), []))
+        pred_boxes = np.asarray(pred_boxes, dtype=np.float32).reshape(-1, 4)
+        keep = drop_distractor_hits(gt_boxes, gt.distractors.get(frame, np.zeros((0, 4))),
+                                    pred_boxes)
+        pred_boxes = pred_boxes[keep]
+        pred_ids = [pred_ids[i] for i in keep]
+        pred_ids_seen.update(pred_ids)
+
+        distance = 1.0 - iou_matrix(gt_boxes, pred_boxes)
+        distance = np.where(distance > 1.0 - IOU_THRESHOLD, np.nan, distance)
+        accumulator.update(gt_ids, pred_ids, distance, frameid=frame)
+
+    host = mm.metrics.create()
+    names = ["mota", "motp", "idf1", "precision", "recall", "num_false_positives",
+             "num_misses", "num_switches", "mostly_tracked", "mostly_lost",
+             "num_unique_objects"]
+    row = host.compute(accumulator, metrics=names, name=sequence.name).iloc[0]
+
+    return SequenceReport(
+        sequence=sequence.name,
+        frames=len(frames),
+        mota=float(row["mota"]),
+        motp=float(1.0 - row["motp"]),
+        idf1=float(row["idf1"]),
+        precision=float(row["precision"]),
+        recall=float(row["recall"]),
+        false_positives=int(row["num_false_positives"]),
+        misses=int(row["num_misses"]),
+        id_switches=int(row["num_switches"]),
+        mostly_tracked=int(row["mostly_tracked"]),
+        mostly_lost=int(row["mostly_lost"]),
+        gt_ids=int(row["num_unique_objects"]),
+        pred_ids=len(pred_ids_seen),
+        targets=_target_reports(accumulator.mot_events, visibility),
+    )
+
+
+def _target_reports(events, visibility: dict[tuple[int, int], float]) -> list[TargetReport]:
+    """Per-person coverage from the motmetrics event log."""
+    matched = events[events["Type"].isin(["MATCH", "SWITCH"])]
+    switches = events[events["Type"] == "SWITCH"].groupby("OId").size().to_dict()
+
+    gt_frames: dict[int, int] = {}
+    visible: dict[int, int] = {}
+    for (_, gid), v in visibility.items():
+        gt_frames[gid] = gt_frames.get(gid, 0) + 1
+        visible[gid] = visible.get(gid, 0) + (v >= 0.25)
+
+    pairs: dict[int, dict[int, list[int]]] = {}
+    for (frame, _), event in matched.iterrows():
+        pairs.setdefault(int(event["OId"]), {}).setdefault(int(event["HId"]), []).append(
+            int(frame)
+        )
+    on_person: dict[int, dict[int, int]] = {}
+    for gid, by_pred in pairs.items():
+        for pid, fr in by_pred.items():
+            on_person.setdefault(pid, {})[gid] = len(fr)
+
+    reports = []
+    for gid, total in gt_frames.items():
+        by_pred = pairs.get(gid, {})
+        if by_pred:
+            best, fr = max(by_pred.items(), key=lambda kv: len(kv[1]))
+            covered_visible = sum(visibility.get((f, gid), 0) >= 0.25 for f in fr)
+            foreign = sum(n for other, n in on_person[best].items() if other != gid)
+        else:
+            best, fr, covered_visible, foreign = None, [], 0, 0
+        reports.append(
+            TargetReport(
+                gt_id=gid, gt_frames=total, visible_frames=visible[gid], best_pred_id=best,
+                covered_frames=len(fr), covered_visible=covered_visible,
+                pred_ids_used=len(by_pred), switches=int(switches.get(gid, 0)),
+                foreign_frames=foreign,
+            )
+        )
+    return sorted(reports, key=lambda r: -r.coverage)
