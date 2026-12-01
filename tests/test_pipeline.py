@@ -168,3 +168,34 @@ class TestPipeline:
         output = render_results(sequence, results, tmp_path / "out.mp4", highlight_id=1)
 
         assert output.is_file() and output.stat().st_size > 0
+
+
+def test_reid_pairs_differ_across_dataloader_workers(tmp_path, monkeypatch):
+    """Workers must not replay one another's pairs (they used to).
+
+    Each DataLoader worker gets a copy of the dataset; simulate two of them
+    in-process rather than spawning real workers.
+    """
+    import copy
+    from types import SimpleNamespace
+
+    import torch
+    from PIL import Image
+
+    from mot.data.datasets import ReIDPairDataset
+
+    identities = {}
+    for identity in range(6):
+        for k in range(3):
+            path = tmp_path / f"{identity}_{k}.png"
+            Image.new("RGB", (8, 16), (identity * 40, k * 80, 0)).save(path)
+            identities.setdefault(identity, []).append(path)
+    dataset = ReIDPairDataset(identities, pairs_per_epoch=64, seed=0)
+
+    def draws(worker_id):
+        replica = copy.deepcopy(dataset)
+        monkeypatch.setattr(torch.utils.data, "get_worker_info",
+                            lambda: SimpleNamespace(id=worker_id))
+        return torch.stack([replica[i][0] for i in range(8)])
+
+    assert not torch.equal(draws(0), draws(1))

@@ -97,6 +97,7 @@ class ReIDPairDataset(Dataset):
         seed: int = 0,
         cameras: dict[Path, int] | None = None,
         prefer_cross_camera: bool = True,
+        resample_each_epoch: bool = True,
     ):
         # An identity needs two crops to form a positive pair.
         self.identities = {k: v for k, v in identities.items() if len(v) >= 2}
@@ -109,7 +110,10 @@ class ReIDPairDataset(Dataset):
         self.positive_ratio = positive_ratio
         self.cameras = cameras or {}
         self.prefer_cross_camera = prefer_cross_camera and bool(self.cameras)
+        self.seed = seed
+        self.resample_each_epoch = resample_each_epoch
         self._rng = random.Random(seed)
+        self._rng_owner: int | None = None
 
     def _positive_pair(self, identity: int) -> tuple[Path, Path]:
         """Two crops of one person, from different cameras where possible.
@@ -142,6 +146,23 @@ class ReIDPairDataset(Dataset):
     def __len__(self) -> int:
         return self.pairs_per_epoch
 
+    def _seed_for_worker(self) -> None:
+        """Give each DataLoader worker its own random stream.
+
+        Every worker receives a copy of this dataset, generator state and
+        all. Left alone, N workers draw the *same* pairs, so an epoch holds
+        only 1/N distinct pairs. Training pairs also change between epochs;
+        validation pairs (``resample_each_epoch=False``) stay fixed.
+        """
+        info = torch.utils.data.get_worker_info()
+        if info is None:
+            return
+        epoch_seed = torch.initial_seed() if self.resample_each_epoch else 0
+        owner = hash((info.id, epoch_seed))
+        if self._rng_owner != owner:
+            self._rng = random.Random(hash((self.seed, info.id, epoch_seed)))
+            self._rng_owner = owner
+
     def _load(self, path: Path) -> torch.Tensor:
         image = Image.open(path).convert("RGB")
         if self.transform is not None:
@@ -154,6 +175,7 @@ class ReIDPairDataset(Dataset):
         # `index` is unused on purpose: pairs are drawn at random rather than
         # enumerated, so __len__ sets how many pairs make an epoch, not which.
         del index
+        self._seed_for_worker()
         same = self._rng.random() < self.positive_ratio
 
         if same:
