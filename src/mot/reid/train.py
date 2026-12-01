@@ -39,6 +39,50 @@ def pair_accuracy(
     return correct / total if total else 0.0
 
 
+@torch.no_grad()
+def retrieval_metrics(
+    model: SiameseNetwork,
+    identities: dict[int, list[Path]],
+    transform,
+    device: torch.device | None = None,
+) -> dict[str, float]:
+    """Rank-1 and mAP, every crop queried against all the others.
+
+    Pair accuracy at one threshold says little about the tracker's actual
+    question, which is "of everyone in view, who is this?". Ranking every
+    other crop and asking where the true matches land answers it, and mAP
+    rewards finding *all* of a person's crops, not just the easiest one
+    (Zheng et al., ICCV 2015).
+    """
+    from PIL import Image
+
+    from .siamese import embed_crops
+
+    device = device or get_device()
+    paths, labels = [], []
+    for identity, crops in identities.items():
+        if len(crops) < 2:
+            continue
+        paths.extend(crops)
+        labels.extend([identity] * len(crops))
+    batch = torch.stack([transform(Image.open(p).convert("RGB")) for p in paths])
+    embeddings = embed_crops(model.eval(), batch, device=device)
+    labels_t = torch.tensor(labels)
+
+    similarity = embeddings @ embeddings.T
+    similarity.fill_diagonal_(-float("inf"))     # a crop may not retrieve itself
+    order = similarity.argsort(dim=1, descending=True)[:, :-1]
+    hits = (labels_t[order] == labels_t[:, None]).float()
+
+    rank1 = float(hits[:, 0].mean())
+    cumulative = hits.cumsum(dim=1)
+    ranks = torch.arange(1, hits.shape[1] + 1).float()
+    precision_at_hit = (cumulative / ranks) * hits
+    average_precision = precision_at_hit.sum(dim=1) / hits.sum(dim=1).clamp(min=1)
+    return {"rank1": rank1, "mAP": float(average_precision.mean()), "crops": len(paths),
+            "identities": len(set(labels))}
+
+
 def train_reid(
     model: SiameseNetwork,
     loader: DataLoader,

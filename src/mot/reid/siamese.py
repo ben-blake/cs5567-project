@@ -48,9 +48,22 @@ class SiameseNetwork(nn.Module):
     not two networks.
     """
 
-    def __init__(self, embedding_dim: int = EMBEDDING_DIM, in_channels: int = 3):
+    def __init__(
+        self,
+        embedding_dim: int = EMBEDDING_DIM,
+        in_channels: int = 3,
+        backbone: str = "small",
+        pretrained: bool = True,
+    ):
         super().__init__()
         self.embedding_dim = embedding_dim
+        self.backbone = backbone
+
+        if backbone == "resnet18":
+            self._build_resnet18(embedding_dim, pretrained)
+            return
+        if backbone != "small":
+            raise ValueError(f"unknown backbone {backbone!r}")
 
         self.features = nn.Sequential(
             _conv_block(in_channels, 32),   # 128x64 -> 64x32
@@ -70,8 +83,34 @@ class SiameseNetwork(nn.Module):
             nn.Linear(512, embedding_dim),
         )
 
+    def _build_resnet18(self, embedding_dim: int, pretrained: bool) -> None:
+        """ImageNet-pretrained ResNet-18 trunk, fine-tuned as the Siamese branch.
+
+        The from-scratch branch above learns colour and texture from a few
+        hundred identities; a pretrained trunk already has those filters and
+        only has to learn which of them separate people. Inputs are
+        normalised with the ImageNet statistics the trunk was trained on.
+        """
+        from torchvision.models import ResNet18_Weights, resnet18
+
+        trunk = resnet18(weights=ResNet18_Weights.DEFAULT if pretrained else None)
+        self.features = nn.Sequential(*list(trunk.children())[:-2])   # 128x64 -> 4x2
+        self.pool = nn.AdaptiveAvgPool2d(1)
+        self.embed = nn.Sequential(
+            nn.Flatten(),
+            nn.Linear(512, 512),
+            nn.BatchNorm1d(512),
+            nn.ReLU(inplace=True),
+            nn.Dropout(0.3),
+            nn.Linear(512, embedding_dim),
+        )
+        self.register_buffer("mean", torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1))
+        self.register_buffer("std", torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1))
+
     def forward_once(self, x: torch.Tensor) -> torch.Tensor:
         """Embed a batch of crops. Returns ``(N, embedding_dim)``, unit norm."""
+        if self.backbone == "resnet18":
+            x = (x - self.mean) / self.std
         x = self.features(x)
         x = self.pool(x)
         x = self.embed(x)
@@ -141,13 +180,23 @@ def save_checkpoint(model: SiameseNetwork, path: str | Path, **extra) -> Path:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     torch.save(
-        {"model_state": model.state_dict(), "embedding_dim": model.embedding_dim, **extra}, path
+        {
+            "model_state": model.state_dict(),
+            "embedding_dim": model.embedding_dim,
+            "backbone": model.backbone,
+            **extra,
+        },
+        path,
     )
     return path
 
 
 def load_checkpoint(path: str | Path) -> SiameseNetwork:
     checkpoint = torch.load(path, map_location="cpu")
-    model = SiameseNetwork(embedding_dim=checkpoint.get("embedding_dim", EMBEDDING_DIM))
+    model = SiameseNetwork(
+        embedding_dim=checkpoint.get("embedding_dim", EMBEDDING_DIM),
+        backbone=checkpoint.get("backbone", "small"),
+        pretrained=False,
+    )
     model.load_state_dict(checkpoint["model_state"])
     return model
