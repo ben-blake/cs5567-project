@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""Score tracker configurations on the held-out sequences.
+
+    python scripts/evaluate_tracking.py --detector coco --reid-checkpoint ckpt.pt
+
+Reads cached detections (``scripts/cache_detections.py``), embeds them once
+per Re-ID model, then runs each configuration in ``CONFIGS`` -- a ladder
+from the midterm tracker to the final one, one change per rung -- and writes
+every number to ``outputs/eval/<detector>_<reid>.json``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from mot.config import PATHS, get_device  # noqa: E402
+from mot.data.mot16 import resolve_sequence  # noqa: E402
+from mot.detect.cache import SequenceDetections  # noqa: E402
+from mot.eval.benchmark import detection_quality, evaluate  # noqa: E402
+from mot.experiment import embed_detections, run_tracker  # noqa: E402
+from mot.reid.siamese import load_checkpoint  # noqa: E402
+from mot.splits import VALIDATION  # noqa: E402
+from mot.track.tracker import FINAL_CONFIG  # noqa: E402
+
+MIDTERM = dict(appearance_weight=0.5)
+
+#: name -> (tracker kwargs, run_tracker options). Each rung adds one change.
+CONFIGS = {
+    "midterm (IoU only)": (dict(appearance_weight=0.0),
+                           dict(use_scores=False, offline=False)),
+    "midterm (IoU + Re-ID)": (MIDTERM, dict(use_scores=False, offline=False)),
+    "+ Kalman motion": ({**MIDTERM, "kalman": True}, dict(use_scores=False, offline=False)),
+    "+ low-score pass": (FINAL_CONFIG, dict(offline=False)),
+    "+ interpolation": (FINAL_CONFIG, dict(offline=True, enable_stitch=False)),
+    "+ Re-ID stitching (final)": (FINAL_CONFIG, dict(offline=True)),
+    "final without Re-ID": ({**FINAL_CONFIG, "appearance_weight": 0.0},
+                            dict(offline=True, enable_stitch=False)),
+}
+
+
+def summarise_targets(report) -> dict:
+    long = [t for t in report.targets if t.gt_frames >= 100]
+    coverage = [t.coverage for t in long]
+    best = report.targets[0] if report.targets else None
+    return {
+        "people_100plus": len(long),
+        "median_coverage": float(np.median(coverage)) if coverage else 0.0,
+        "people_over_90": int(sum(c >= 0.9 for c in coverage)),
+        "people_over_95": int(sum(c >= 0.95 for c in coverage)),
+        "people_perfect_visible": int(
+            sum(t.visible_coverage >= 0.999 and t.switches == 0 for t in long)
+        ),
+        "best": None if best is None else best.__dict__,
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--detector", default="coco", help="cache folder name")
+    parser.add_argument("--reid-checkpoint", type=Path, required=True)
+    parser.add_argument("--sequences", nargs="+", default=list(VALIDATION))
+    parser.add_argument("--configs", nargs="*", default=None, help="subset of CONFIGS")
+    parser.add_argument("--out", type=Path, default=None)
+    args = parser.parse_args()
+
+    device = get_device()
+    reid = load_checkpoint(args.reid_checkpoint).eval().to(device)
+    reid_name = args.reid_checkpoint.stem
+    names = args.configs or list(CONFIGS)
+    results: dict = {"detector": args.detector, "reid": reid_name, "device": str(device),
+                     "sequences": {}}
+
+    for seq_name in args.sequences:
+        sequence = resolve_sequence(seq_name)
+        detections = SequenceDetections.load(
+            PATHS.outputs / "detections" / args.detector / f"{sequence.name}.npz")
+        frames = list(range(1, sequence.info.seq_length + 1))
+
+        emb_path = PATHS.outputs / "embeddings" / f"{args.detector}_{reid_name}" / f"{seq_name}.npy"
+        started = time.perf_counter()
+        if emb_path.is_file():
+            embeddings = np.load(emb_path)
+        else:
+            embeddings = embed_detections(reid, sequence, detections, min_score=0.3,
+                                          device=device, progress=False)
+            emb_path.parent.mkdir(parents=True, exist_ok=True)
+            np.save(emb_path, embeddings)
+        embed_seconds = time.perf_counter() - started
+
+        by_frame = {}
+        for threshold in (0.5, 0.7):
+            keep = detections.scores >= threshold
+            boxes = {f: detections.boxes[keep & (detections.frames == f)] for f in frames}
+            by_frame[str(threshold)] = detection_quality(sequence, boxes, frames)
+
+        entry = {"frames": len(frames), "detection": by_frame,
+                 "detector_seconds_per_frame": detections.seconds_per_frame,
+                 "embedding_seconds": embed_seconds, "configs": {}}
+        for name in names:
+            tracker_kwargs, options = CONFIGS[name]
+            run = run_tracker(detections, frames, embeddings, tracker_kwargs, **options)
+            report = evaluate(sequence, run.predictions(), frames)
+            entry["configs"][name] = {
+                **report.summary(),
+                **summarise_targets(report),
+                "tracker_seconds": run.tracker_seconds,
+                "links": len(run.links),
+                "interpolated_rows": int(sum(r.interpolated for r in run.rows)),
+                "rows": len(run.rows),
+            }
+            c = entry["configs"][name]
+            print(f"{seq_name} | {name:28s} MOTA {c['mota']:.3f} IDF1 {c['idf1']:.3f} "
+                  f"IDSW {c['id_switches']:4d} rec {c['recall']:.3f} "
+                  f"median cov {c['median_coverage']:.3f} >=95% {c['people_over_95']}/"
+                  f"{c['people_100plus']}", flush=True)
+        results["sequences"][seq_name] = entry
+
+    out = args.out or PATHS.outputs / "eval" / f"{args.detector}_{reid_name}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(results, indent=2, default=float))
+    print(f"wrote {out}")
+
+
+if __name__ == "__main__":
+    main()

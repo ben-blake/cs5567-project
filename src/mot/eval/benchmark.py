@@ -223,3 +223,28 @@ def _target_reports(events, visibility: dict[tuple[int, int], float]) -> list[Ta
             )
         )
     return sorted(reports, key=lambda r: -r.coverage)
+
+
+def detection_quality(
+    sequence: Sequence,
+    boxes_by_frame: dict[int, np.ndarray],
+    frames: list[int],
+) -> dict[str, float]:
+    """Precision and recall of raw detections, distractors excluded."""
+    gt = load_ground_truth(sequence, set(frames))
+    tp = fp = fn = 0
+    for frame in frames:
+        gt_boxes = gt.targets.get(frame, (np.zeros((0, 4), np.float32), [], None))[0]
+        pred = np.asarray(boxes_by_frame.get(frame, np.zeros((0, 4))), np.float32).reshape(-1, 4)
+        pred = pred[drop_distractor_hits(gt_boxes, gt.distractors.get(frame, np.zeros((0, 4))),
+                                         pred)]
+        overlap = iou_matrix(gt_boxes, pred)
+        hits = 0
+        if overlap.size:
+            hits = sum(overlap[r, c] >= IOU_THRESHOLD for r, c in _assign(1.0 - overlap))
+        tp, fp, fn = tp + hits, fp + len(pred) - hits, fn + len(gt_boxes) - hits
+    return {
+        "precision": tp / max(tp + fp, 1),
+        "recall": tp / max(tp + fn, 1),
+        "tp": tp, "fp": fp, "fn": fn,
+    }
