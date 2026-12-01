@@ -83,6 +83,80 @@ def _assign(cost: np.ndarray) -> list[tuple[int, int]]:
     return pairs
 
 
+class KalmanBoxFilter:
+    """Constant-velocity Kalman filter over ``(cx, cy, aspect, height)``.
+
+    The state and noise model follow SORT and Deep SORT: position noise scales
+    with box height, so a pedestrian near the camera is allowed to move more
+    pixels per frame than one far away. Compared with the plain velocity
+    extrapolation above, the filter also tracks its own uncertainty, which
+    grows while a track goes unobserved instead of trusting a stale guess.
+    """
+
+    _std_position = 1.0 / 20
+    _std_velocity = 1.0 / 160
+
+    def __init__(self, box: np.ndarray):
+        measurement = self.to_xyah(box)
+        self.mean = np.concatenate([measurement, np.zeros(4)])
+        h = measurement[3]
+        std = np.array(
+            [2 * self._std_position * h, 2 * self._std_position * h, 1e-2,
+             2 * self._std_position * h, 10 * self._std_velocity * h,
+             10 * self._std_velocity * h, 1e-5, 10 * self._std_velocity * h]
+        )
+        self.covariance = np.diag(std**2)
+        self._motion = np.eye(8)
+        self._motion[:4, 4:] = np.eye(4)
+        self._observe = np.eye(4, 8)
+
+    @staticmethod
+    def to_xyah(box: np.ndarray) -> np.ndarray:
+        x1, y1, x2, y2 = (float(v) for v in box)
+        w, h = max(x2 - x1, 1e-3), max(y2 - y1, 1e-3)
+        return np.array([x1 + w / 2, y1 + h / 2, w / h, h])
+
+    @staticmethod
+    def to_xyxy(xyah: np.ndarray) -> np.ndarray:
+        cx, cy, a, h = xyah[:4]
+        h = max(h, 1e-3)
+        w = max(a, 1e-3) * h
+        return np.array([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2], dtype=np.float32)
+
+    def predict(self) -> None:
+        h = self.mean[3]
+        std = np.array(
+            [self._std_position * h, self._std_position * h, 1e-2, self._std_position * h,
+             self._std_velocity * h, self._std_velocity * h, 1e-5, self._std_velocity * h]
+        )
+        self.mean = self._motion @ self.mean
+        self.covariance = self._motion @ self.covariance @ self._motion.T + np.diag(std**2)
+
+    def update(self, box: np.ndarray) -> None:
+        measurement = self.to_xyah(box)
+        h = self.mean[3]
+        std = np.array([self._std_position * h, self._std_position * h, 1e-1,
+                        self._std_position * h])
+        projected_cov = self._observe @ self.covariance @ self._observe.T + np.diag(std**2)
+        gain = self.covariance @ self._observe.T @ np.linalg.inv(projected_cov)
+        self.mean = self.mean + gain @ (measurement - self._observe @ self.mean)
+        self.covariance = (np.eye(8) - gain @ self._observe) @ self.covariance
+
+    @property
+    def box(self) -> np.ndarray:
+        return self.to_xyxy(self.mean)
+
+
+@dataclass
+class Observation:
+    """One frame in which a track was matched to a detection."""
+
+    frame: int
+    box: np.ndarray
+    score: float
+    embedding: np.ndarray | None
+
+
 @dataclass
 class Track:
     """One tracked person."""
@@ -100,9 +174,25 @@ class Track:
     #: person keeps walking, so a track becomes unmatchable within a few
     #: frames of being missed.
     velocity: np.ndarray = field(default_factory=lambda: np.zeros(4, dtype=np.float32))
+    #: Set when the tracker runs with ``kalman=True``.
+    kalman: KalmanBoxFilter | None = None
+    #: Every matched frame, kept for offline post-processing.
+    observations: list[Observation] = field(default_factory=list)
 
-    def update(self, box: np.ndarray, embedding: np.ndarray | None, frame: int) -> None:
+    def update(
+        self,
+        box: np.ndarray,
+        embedding: np.ndarray | None,
+        frame: int,
+        score: float = 1.0,
+    ) -> None:
         box = np.asarray(box, dtype=np.float32)
+        if self.kalman is not None:
+            self.kalman.update(box)
+        self.observations.append(
+            Observation(frame, box.copy(), float(score),
+                        None if embedding is None else np.asarray(embedding, np.float32))
+        )
 
         if self.history:
             last_frame, last_box = self.history[-1]
@@ -129,6 +219,8 @@ class Track:
         Extrapolation is capped: beyond a point a constant-velocity guess is
         worse than no guess, and appearance should take over.
         """
+        if self.kalman is not None:
+            return self.kalman.box
         steps = min(self.time_since_update, max_extrapolation)
         if steps == 0:
             return self.box
@@ -151,7 +243,7 @@ class Track:
 
 
 class Tracker:
-    """Greedy online tracker with appearance-gated association.
+    """Online tracker with appearance-gated Hungarian association.
 
     Args:
         max_age: frames a track survives unmatched before deletion.
@@ -168,15 +260,24 @@ class Tracker:
             diagonals. People do not teleport, so a rescue still has to be
             spatially plausible however well the embeddings agree.
         motion_prediction: match against where a track should be rather than
-            where it was last seen. **Defaults to False.**
+            where it was last seen, by linear extrapolation. **Defaults to False.**
+        kalman: predict with a constant-velocity Kalman filter instead (SORT).
+            Takes precedence over ``motion_prediction``. **Defaults to False.**
+        high_score_threshold: with ``scores`` passed to :meth:`update`,
+            detections at or above this score take part in the first,
+            appearance-aware association and may start new tracks.
+        low_score_threshold: detections between this and the high threshold
+            are kept for a second pass that only *continues* existing tracks,
+            on overlap alone (ByteTrack). A partly occluded person often
+            scores low; dropping those boxes is what breaks a track.
+        low_iou_threshold: minimum overlap for that second pass.
 
-    Both re-acquisition features are off by default, and that is a measured
-    decision rather than caution. On MOT16-02 with detection recall near 0.40
-    they each made the result worse: see docs/RESULTS.md. A track that
-    fragments costs one broken identity, while a wrong re-acquisition merges
-    two people and costs more. Revisit once the detector is fine-tuned and
-    recall is high enough that re-acquisition has good candidates to choose
-    between.
+    The midterm configuration is the default, so earlier results reproduce.
+    Re-acquisition on its own made MOT16-02 worse at 0.40 recall (see
+    docs/RESULTS.md). The final configuration, :data:`FINAL_CONFIG`, adds
+    the Kalman filter and the low-score pass and leaves long-gap recovery to
+    the offline stage in :mod:`mot.track.offline`, where both ends of a gap are
+    known before a decision is made.
     """
 
     def __init__(
@@ -189,6 +290,10 @@ class Tracker:
         reid_rescue_distance: float = 0.0,
         rescue_radius: float = 2.5,
         motion_prediction: bool = False,
+        kalman: bool = False,
+        high_score_threshold: float = 0.7,
+        low_score_threshold: float = 0.7,
+        low_iou_threshold: float = 0.5,
     ):
         self.max_age = max_age
         self.min_hits = min_hits
@@ -198,19 +303,34 @@ class Tracker:
         self.reid_rescue_distance = reid_rescue_distance
         self.rescue_radius = rescue_radius
         self.motion_prediction = motion_prediction
+        self.kalman = kalman
+        self.high_score_threshold = high_score_threshold
+        self.low_score_threshold = low_score_threshold
+        self.low_iou_threshold = low_iou_threshold
 
         self.tracks: list[Track] = []
+        #: Tracks deleted after ``max_age``, kept for offline post-processing.
+        self.finished: list[Track] = []
         self._next_id = 1
         self.frame_count = 0
 
-    def _cost_matrix(self, detections: np.ndarray, embeddings: np.ndarray | None) -> np.ndarray:
+    def _track_boxes(self, tracks: list[Track]) -> np.ndarray:
+        use_prediction = self.kalman or self.motion_prediction
+        return np.array(
+            [t.predicted_box() if use_prediction else t.box for t in tracks], dtype=np.float32
+        ).reshape(-1, 4)
+
+    def _cost_matrix(
+        self,
+        detections: np.ndarray,
+        embeddings: np.ndarray | None,
+        tracks: list[Track] | None = None,
+    ) -> np.ndarray:
         """Blended motion + appearance cost; infeasible pairs get a huge cost."""
+        tracks = self.tracks if tracks is None else tracks
         # Compare against where each track should be now, not where it was last
         # seen. A missed frame should not cost the track its identity.
-        track_boxes = np.array(
-            [t.predicted_box() if self.motion_prediction else t.box for t in self.tracks],
-            dtype=np.float32,
-        )
+        track_boxes = self._track_boxes(tracks)
         overlap = iou_matrix(track_boxes, detections)
         motion_cost = 1.0 - overlap
 
@@ -218,7 +338,7 @@ class Tracker:
             cost = motion_cost
             appearance = None
         else:
-            appearance = np.stack([t.appearance_distance(embeddings) for t in self.tracks])
+            appearance = np.stack([t.appearance_distance(embeddings) for t in tracks])
             weight = self.appearance_weight
             cost = (1 - weight) * motion_cost + weight * appearance
 
@@ -250,7 +370,10 @@ class Tracker:
         return cost.astype(np.float32)
 
     def update(
-        self, detections: np.ndarray, embeddings: np.ndarray | None = None
+        self,
+        detections: np.ndarray,
+        embeddings: np.ndarray | None = None,
+        scores: np.ndarray | None = None,
     ) -> list[Track]:
         """Advance one frame.
 
@@ -258,28 +381,61 @@ class Tracker:
             detections: ``(N, 4)`` xyxy boxes for this frame.
             embeddings: ``(N, D)`` unit-norm appearance vectors, or None to
                 track on overlap alone.
+            scores: ``(N,)`` detector confidences. Without them every box is
+                treated as high-confidence, which is the midterm behaviour.
 
         Returns:
             The confirmed tracks visible in this frame.
         """
         self.frame_count += 1
         detections = np.asarray(detections, dtype=np.float32).reshape(-1, 4)
+        if scores is None:
+            scores = np.ones(len(detections), dtype=np.float32)
+        scores = np.asarray(scores, dtype=np.float32).reshape(-1)
 
         for track in self.tracks:
             track.age += 1
+            if track.kalman is not None:
+                track.kalman.predict()
 
-        unmatched_detections = set(range(len(detections)))
+        high = np.flatnonzero(scores >= self.high_score_threshold)
+        low = np.flatnonzero(
+            (scores >= self.low_score_threshold) & (scores < self.high_score_threshold)
+        )
+        unmatched_high = set(high.tolist())
         matched_tracks: set[int] = set()
 
-        if self.tracks and len(detections):
-            cost = self._cost_matrix(detections, embeddings)
-            for track_idx, det_idx in _assign(cost):
-                if cost[track_idx, det_idx] >= 1e5:
+        # Pass 1: confident detections, overlap and appearance together.
+        if self.tracks and len(high):
+            high_embeddings = embeddings[high] if embeddings is not None else None
+            cost = self._cost_matrix(detections[high], high_embeddings)
+            for track_idx, col in _assign(cost):
+                if cost[track_idx, col] >= 1e5:
                     continue  # gated out; leave both unmatched
+                det_idx = int(high[col])
                 embedding = embeddings[det_idx] if embeddings is not None else None
-                self.tracks[track_idx].update(detections[det_idx], embedding, self.frame_count)
+                self.tracks[track_idx].update(
+                    detections[det_idx], embedding, self.frame_count, float(scores[det_idx])
+                )
                 matched_tracks.add(track_idx)
-                unmatched_detections.discard(det_idx)
+                unmatched_high.discard(det_idx)
+
+        # Pass 2: low-confidence detections may only continue a track that
+        # pass 1 left unmatched, on overlap alone. Their crops are usually
+        # occluded, so they never update the appearance gallery.
+        remaining = [i for i in range(len(self.tracks)) if i not in matched_tracks]
+        if remaining and len(low):
+            overlap = iou_matrix(self._track_boxes([self.tracks[i] for i in remaining]),
+                                 detections[low])
+            cost = np.where(overlap >= self.low_iou_threshold, 1.0 - overlap, 1e5)
+            for row, col in _assign(cost):
+                if cost[row, col] >= 1e5:
+                    continue
+                track_idx, det_idx = remaining[row], int(low[col])
+                self.tracks[track_idx].update(
+                    detections[det_idx], None, self.frame_count, float(scores[det_idx])
+                )
+                matched_tracks.add(track_idx)
 
         # Every track either matched this frame or missed it -- never both.
         for index, track in enumerate(self.tracks):
@@ -289,25 +445,59 @@ class Tracker:
             else:
                 track.mark_missed()
 
-        for det_idx in sorted(unmatched_detections):
+        for det_idx in sorted(unmatched_high):
             embedding = embeddings[det_idx] if embeddings is not None else None
-            self._spawn(detections[det_idx], embedding)
+            self._spawn(detections[det_idx], embedding, float(scores[det_idx]))
 
-        self.tracks = [t for t in self.tracks if t.time_since_update <= self.max_age]
+        alive = []
+        for track in self.tracks:
+            if track.time_since_update <= self.max_age:
+                alive.append(track)
+            elif track.confirmed:
+                self.finished.append(track)
+        self.tracks = alive
         return [t for t in self.tracks if t.confirmed and t.time_since_update == 0]
 
-    def _spawn(self, box: np.ndarray, embedding: np.ndarray | None) -> Track:
-        track = Track(track_id=self._next_id, box=np.asarray(box, dtype=np.float32))
+    def _spawn(self, box: np.ndarray, embedding: np.ndarray | None, score: float = 1.0) -> Track:
+        box = np.asarray(box, dtype=np.float32)
+        track = Track(track_id=self._next_id, box=box)
+        if self.kalman:
+            track.kalman = KalmanBoxFilter(box)
         if embedding is not None:
             track.gallery.append(np.asarray(embedding, dtype=np.float32))
         track.history.append((self.frame_count, track.box.copy()))
+        track.observations.append(
+            Observation(self.frame_count, box.copy(), score,
+                        None if embedding is None else np.asarray(embedding, np.float32))
+        )
         # min_hits=1 means report immediately, so confirm on creation.
         track.confirmed = self.min_hits <= 1
         self.tracks.append(track)
         self._next_id += 1
         return track
 
+    def all_confirmed_tracks(self) -> list[Track]:
+        """Every track that was ever confirmed, live or finished, by id."""
+        tracks = self.finished + [t for t in self.tracks if t.confirmed]
+        return sorted(tracks, key=lambda t: t.track_id)
+
     def reset(self) -> None:
         self.tracks.clear()
+        self.finished.clear()
         self._next_id = 1
         self.frame_count = 0
+
+
+#: The configuration used for the final results and video. Chosen on the
+#: held-out training sequences; see docs/RESULTS.md.
+FINAL_CONFIG = dict(
+    max_age=30,
+    min_hits=3,
+    iou_threshold=0.3,
+    appearance_weight=0.5,
+    max_appearance_distance=0.6,
+    kalman=True,
+    high_score_threshold=0.7,
+    low_score_threshold=0.3,
+    low_iou_threshold=0.5,
+)
