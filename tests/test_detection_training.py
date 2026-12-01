@@ -133,3 +133,19 @@ class TestTrainDetector:
         summary = parameter_summary(model)
         assert summary["frozen"] > 0 and summary["trainable"] > 0
         assert summary["trainable"] + summary["frozen"] == summary["total"]
+
+
+class TestHeadInitialisation:
+    def test_new_head_starts_as_coco_person_detector(self):
+        """The 2-class head is seeded from COCO's background and person rows."""
+        from torchvision.models.detection import fasterrcnn_resnet50_fpn
+
+        try:
+            model = build_model(pretrained=True)
+            coco = fasterrcnn_resnet50_fpn(weights="DEFAULT")
+        except Exception as error:  # noqa: BLE001 - offline CI has no weights
+            pytest.skip(f"pretrained weights unavailable: {error}")
+        new = model.roi_heads.box_predictor
+        old = coco.roi_heads.box_predictor
+        assert torch.equal(new.cls_score.weight[1], old.cls_score.weight[1])
+        assert torch.equal(new.bbox_pred.weight[4:8], old.bbox_pred.weight[4:8])
