@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Train the Siamese re-identification network on MOT16 ground-truth crops.
+
+    python scripts/train_reid.py --backbone resnet18 --epochs 20
+
+Crops are cut from the training split; rank-1 and mAP are measured on crops
+from the held-out validation sequences, whose people the network never saw.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import torch
+from torch.utils.data import DataLoader
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from mot.config import PATHS, describe_environment, get_device  # noqa: E402
+from mot.data.augment import reid_transform  # noqa: E402
+from mot.data.datasets import ReIDPairDataset, export_mot16_crops  # noqa: E402
+from mot.data.mot16 import resolve_sequence  # noqa: E402
+from mot.reid.siamese import SiameseNetwork  # noqa: E402
+from mot.reid.train import pair_accuracy, retrieval_metrics, train_reid  # noqa: E402
+from mot.splits import TRAIN, VALIDATION  # noqa: E402
+
+
+def crops_for(names: list[str], root: Path) -> dict[int, list[Path]]:
+    """Export (once) and index crops, one identity per (sequence, person)."""
+    identities: dict[str, list[Path]] = {}
+    for name in names:
+        sequence = resolve_sequence(name)
+        folder = root / sequence.name
+        if not folder.is_dir() or not any(folder.glob("*.jpg")):
+            export_mot16_crops(sequence, root)
+        for path in sorted(folder.glob("*.jpg")):
+            identities.setdefault(f"{name}_{path.name.split('_')[0]}", []).append(path)
+    return {i: paths for i, (_, paths) in enumerate(sorted(identities.items()))}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--backbone", choices=["small", "resnet18"], default="resnet18")
+    parser.add_argument("--epochs", type=int, default=20)
+    parser.add_argument("--pairs", type=int, default=20_000, help="pairs per epoch")
+    parser.add_argument("--lr", type=float, default=None)
+    parser.add_argument("--batch-size", type=int, default=128)
+    parser.add_argument("--workers", type=int, default=8)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--out", type=Path, default=None)
+    args = parser.parse_args()
+
+    torch.manual_seed(args.seed)
+    print(describe_environment())
+    device = get_device()
+    root = PATHS.data / "mot16_reid_crops"
+    train_ids = crops_for(list(TRAIN), root)
+    val_ids = crops_for(list(VALIDATION), root)
+    print(f"train: {len(train_ids)} identities, {sum(map(len, train_ids.values()))} crops")
+    print(f"val:   {len(val_ids)} identities, {sum(map(len, val_ids.values()))} crops")
+
+    train_loader = DataLoader(
+        ReIDPairDataset(train_ids, transform=reid_transform(True), pairs_per_epoch=args.pairs,
+                        seed=args.seed),
+        batch_size=args.batch_size, num_workers=args.workers)
+    val_loader = DataLoader(
+        ReIDPairDataset(val_ids, transform=reid_transform(False), pairs_per_epoch=2000, seed=7,
+                        resample_each_epoch=False),
+        batch_size=args.batch_size, num_workers=args.workers)
+
+    model = SiameseNetwork(backbone=args.backbone)
+    lr = args.lr or (3e-4 if args.backbone == "resnet18" else 1e-3)
+    before = {"pair_accuracy": pair_accuracy(model, val_loader, device=device),
+              **retrieval_metrics(model, val_ids, reid_transform(False), device=device)}
+    print(f"before training: {before}")
+
+    out = args.out or PATHS.checkpoints / f"reid_{args.backbone}.pt"
+    history = train_reid(model, train_loader, epochs=args.epochs, learning_rate=lr,
+                         device=device, val_loader=val_loader, checkpoint_path=out, log_every=0)
+    after = {"pair_accuracy": history[-1]["val_accuracy"],
+             **retrieval_metrics(model, val_ids, reid_transform(False), device=device)}
+    print(f"after training:  {after}")
+
+    log = out.with_suffix(".json")
+    log.write_text(json.dumps({"backbone": args.backbone, "epochs": args.epochs, "lr": lr,
+                               "pairs_per_epoch": args.pairs,
+                               "parameters": sum(p.numel() for p in model.parameters()),
+                               "before": before, "after": after, "history": history},
+                              indent=2))
+    print(f"wrote {out} and {log}")
+
+
+if __name__ == "__main__":
+    main()
