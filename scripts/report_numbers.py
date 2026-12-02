@@ -213,6 +213,14 @@ def main() -> None:
         m(macro(f"RankOne{label}", f"{r['rank1']:.3f}"))
         m(macro(f"MAP{label}", f"{r['mAP']:.3f}"))
         m(macro(f"Pair{label}", f"{r['pair_accuracy']:.3f}"))
+    untrained = [v for k, v in reid.items() if k.endswith("(untrained)")]
+    m(macro("UntrainedRankOne", f"{min(u['rank1'] for u in untrained):.2f}--"
+                                f"{max(u['rank1'] for u in untrained):.2f}"))
+    m(macro("UntrainedMAP", f"{min(u['mAP'] for u in untrained):.2f}--"
+                            f"{max(u['mAP'] for u in untrained):.2f}"))
+    # The first, flawed protocol: near-duplicate crops counted as matches.
+    first_run = json.loads((ckpt / "reid_small.json").read_text())["before"]
+    m(macro("RankOneDuplicates", f"{first_run['rank1']:.2f}"))
     m(macro("ReIDSmallParams", f"{reid['reid_small']['parameters'] / 1e6:.1f}\\,M"))
     m(macro("ReIDResParams", f"{reid['reid_resnet18']['parameters'] / 1e6:.1f}\\,M"))
     m(macro("ReIDQueries", f"{reid['reid_small']['queries']:,}"))
@@ -281,7 +289,8 @@ def main() -> None:
              "Sequence & MOTA & MOTP & IDF1 & Rec. & Prec. & Best \\\\", "\\midrule"]
     for seq, c in fin["per_seq"].items():
         covered, total = best_long(c)
-        seq_t.append(f"{seq.replace('MOT16-', '')} & {c['mota']:.3f} & {c['motp']:.3f} & {c['idf1']:.3f} & "
+        seq_t.append(f"{seq.replace('MOT16-', '')} & {c['mota']:.3f} & {c['motp']:.3f} & "
+                     f"{c['idf1']:.3f} & "
                      f"{c['recall']:.3f} & {c['precision']:.3f} & "
                      f"{covered}/{total} \\\\")
     seq_t += ["\\bottomrule", "\\end{tabular}"]

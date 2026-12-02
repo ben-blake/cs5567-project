@@ -33,7 +33,8 @@ scene, while a random negative usually comes from another sequence; the
 network could pass by recognising the street, which is useless when tracking
 because everyone in a frame shares it. Second, our retrieval metric was
 inflated by near-duplicates: crops of a person a few frames apart are nearly
-identical, and an untrained network scored 0.97 rank-1 by finding them. We
+identical, and an untrained network scored \RankOneDuplicates{} rank-1 by
+finding them. We
 now exclude same-person crops within 60 frames, as Market-1501 excludes
 same-camera matches~\cite{zheng2015market}; draw negatives from the same
 scene; and train on every pair in identity-balanced batches. Adding
@@ -87,8 +88,8 @@ sizes ($16{\times}16$, $24{\times}24$, $30{\times}16$, and a reference network
 implying about $102{\times}102$); we adopted Market-1501's $128{\times}64$
 and adaptive pooling, so the architecture no longer fixes the input size.
 \emph{No ground truth on the test split.} Every parameter was chosen on
-held-out training sequences and frozen before the test sequence was
-processed; the test target was then verified by eye (Section~\ref{sec:video}).
+held-out training sequences, never on the test sequence, and the test target
+was verified by eye (Section~\ref{sec:video}).
 \emph{No local GPU.} The detector takes \CPUSecPerFrame{}\,s per frame on our
 laptop CPU, so detection and embedding run once on a Colab GPU and are
 cached, after which every tracker experiment runs on a CPU in seconds.

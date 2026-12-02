@@ -18,7 +18,10 @@ fewest shared tracks. \emph{The search used the same held-out sequences we
 report on}, so the final row of Table~\ref{tab:ablation} is optimistic by
 whatever the search over-fitted; with 94 long-visible people and gains of
 more than 0.1 IDF1 we believe the ordering is safe, but the exact values would be
-somewhat lower on new footage. The test sequence was not used for any choice.
+somewhat lower on new footage. No parameter was fitted on the test sequence.
+It did influence the design, though: inspecting an earlier version of the
+test video is what revealed identity merges (Section~\ref{sec:challenges},
+item 4), which led to the shared-track measure and to the tie-break above.
 
 \subsection{Detection}
 
@@ -52,8 +55,10 @@ queries all the others, with same-person crops within 60 frames excluded.
 Three results stand out. Training on random pairs \emph{lowers} retrieval
 below the untrained network for both branches, even as pair accuracy rises.
 Same-scene negatives recover some of that. Only the combination of all-pairs
-batches and Market-1501 clearly beats the untrained baseline, and even then
-rank-1 is \RankOneResFinal{}: for more than half of the queries the nearest
+batches and Market-1501 clearly beats the untrained networks, and mainly in
+mAP (\MAPResFinal{} against \UntrainedMAP{}); its rank-1 of
+\RankOneResFinal{} is only modestly above theirs (\UntrainedRankOne{},
+varying with the random head). For more than half of the queries the nearest
 other crop is a different person. The embedding is useful as a veto and as
 one of several gates, not as a decision-maker; with the small random-pair
 network in its place the final tracker reaches IDF1 \IDFOneSmallReID{}
@@ -140,8 +145,7 @@ one ID / frames on screen, for the best-covered person seen 100+ frames.}
 \label{sec:video}
 
 We chose MOT16-\TestSeq{}, a static street-level camera with moderate crowd
-density and frequent crossings, as representative of the test split, and ran
-the frozen configuration on it once. The target rule was fixed beforehand:
+density and frequent crossings, as representative of the test split. The target rule was fixed beforehand:
 the longest final track that passes through an occlusion, accepted only if
 every frame passes inspection. For inspection the rendering script writes a
 contact sheet of the target's crop in every frame. Under an earlier
