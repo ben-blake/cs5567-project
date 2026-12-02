@@ -18,7 +18,7 @@ person keeps one ID and is the measure closest to the rubric's question.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 
 import numpy as np
 
@@ -215,24 +215,170 @@ def tracklet_people(
     """
     wanted = {int(f) for t in tracklets for f in t.frames}
     gt = load_ground_truth(sequence, wanted)
-
-    def person(frame: int, box: np.ndarray) -> int | None:
-        gt_boxes, gt_ids, _ = gt.targets.get(frame, (np.zeros((0, 4), np.float32), [], None))
-        if len(gt_boxes) == 0:
-            return None
-        overlap = iou_matrix(box[None, :], gt_boxes)[0]
-        best = int(overlap.argmax())
-        return gt_ids[best] if overlap[best] >= IOU_THRESHOLD else None
-
-    def majority(people: list[int | None]) -> int | None:
-        known = [p for p in people if p is not None]
-        return max(set(known), key=known.count) if known else None
-
     result = {}
     for tracklet in tracklets:
-        people = [person(int(f), b) for f, b in zip(tracklet.frames, tracklet.boxes, strict=True)]
-        result[tracklet.track_id] = (majority(people[:span]), majority(people[-span:]))
+        people = [_person_at(gt, int(f), b)
+                  for f, b in zip(tracklet.frames, tracklet.boxes, strict=True)]
+        result[tracklet.track_id] = (_majority(people[:span]), _majority(people[-span:]))
     return result
+
+
+def _person_at(gt: GroundTruth, frame: int, box: np.ndarray) -> int | None:
+    """The scored person ``box`` lands on in ``frame``, or None.
+
+    The best-overlapping target counts only at ``IOU_THRESHOLD`` or above, the
+    same bar a prediction must clear to be a hit.
+    """
+    gt_boxes, gt_ids, _ = gt.targets.get(frame, (np.zeros((0, 4), np.float32), [], None))
+    if len(gt_boxes) == 0:
+        return None
+    overlap = iou_matrix(np.asarray(box, dtype=np.float32).reshape(1, 4), gt_boxes)[0]
+    best = int(overlap.argmax())
+    return gt_ids[best] if overlap[best] >= IOU_THRESHOLD else None
+
+
+def _majority(people: list[int | None]) -> int | None:
+    """Most frequent known person, ignoring frames on nobody."""
+    known = [p for p in people if p is not None]
+    return max(set(known), key=known.count) if known else None
+
+
+@dataclass
+class InterpolationEvidence:
+    """Per-row measurements behind :func:`interpolation_accuracy`.
+
+    Raw values rather than rates, so that sequences can be pooled by
+    concatenation: a pooled rate is then weighted by rows, as it should be,
+    not averaged over sequences of very different lengths.
+    """
+
+    interpolated: int = 0            # interpolated rows seen
+    no_person: int = 0               # ... on tracks that follow nobody scored
+    person_absent: int = 0           # ... where the track's person is not a scored target
+    #: IoU with the track's person, and that person's GT visibility, for every
+    #: interpolated row that could be judged.
+    ious: list[float] = field(default_factory=list)
+    visibility: list[float] = field(default_factory=list)
+    #: IoU with the track's person for the detected rows of the same tracks.
+    detected_ious: list[float] = field(default_factory=list)
+
+    @classmethod
+    def pooled(cls, parts: list[InterpolationEvidence]) -> InterpolationEvidence:
+        return cls(
+            interpolated=sum(p.interpolated for p in parts),
+            no_person=sum(p.no_person for p in parts),
+            person_absent=sum(p.person_absent for p in parts),
+            ious=[v for p in parts for v in p.ious],
+            visibility=[v for p in parts for v in p.visibility],
+            detected_ious=[v for p in parts for v in p.detected_ious],
+        )
+
+    def summary(self) -> dict:
+        """Counts, rates and means. A rate or mean over no rows is None, not 0,
+        so that a sequence with nothing to judge does not read as a failure."""
+
+        def mean(values: list[float]) -> float | None:
+            return float(np.mean(values)) if values else None
+
+        def hit_rate(values: list[float]) -> float | None:
+            return sum(v >= IOU_THRESHOLD for v in values) / len(values) if values else None
+
+        return {
+            "interpolated": self.interpolated,
+            "judged": len(self.ious),
+            "hits": int(sum(v >= IOU_THRESHOLD for v in self.ious)),
+            "hit_rate": hit_rate(self.ious),
+            "mean_iou": mean(self.ious),
+            "median_iou": float(np.median(self.ious)) if self.ious else None,
+            "mean_visibility": mean(self.visibility),
+            "no_person": self.no_person,
+            "person_absent": self.person_absent,
+            "detected_judged": len(self.detected_ious),
+            "detected_hit_rate": hit_rate(self.detected_ious),
+            "detected_mean_iou": mean(self.detected_ious),
+        }
+
+
+def interpolation_evidence(
+    sequence: Sequence, rows, frames: list[int]
+) -> InterpolationEvidence:
+    """Score every interpolated row against the person its track follows.
+
+    See :func:`interpolation_accuracy`; this keeps the per-row values so that
+    several sequences can be pooled.
+    """
+    wanted = {int(f) for f in frames}
+    gt = load_ground_truth(sequence, wanted)
+
+    def truth(frame: int, person: int) -> tuple[np.ndarray, float] | None:
+        gt_boxes, gt_ids, vis = gt.targets.get(
+            frame, (np.zeros((0, 4), np.float32), [], np.zeros(0, np.float32))
+        )
+        if person not in gt_ids:
+            return None
+        index = gt_ids.index(person)
+        return gt_boxes[index], float(vis[index])
+
+    def overlap(box: np.ndarray, gt_box: np.ndarray) -> float:
+        return float(iou_matrix(np.asarray(box, dtype=np.float32).reshape(1, 4),
+                                gt_box.reshape(1, 4))[0, 0])
+
+    by_track: dict[int, list] = {}
+    for row in rows:
+        if int(row.frame) in wanted:
+            by_track.setdefault(row.track_id, []).append(row)
+
+    evidence = InterpolationEvidence()
+    for track_rows in by_track.values():
+        detected = [r for r in track_rows if not r.interpolated]
+        estimated = [r for r in track_rows if r.interpolated]
+        if not estimated:
+            continue
+        evidence.interpolated += len(estimated)
+        person = _majority([_person_at(gt, int(r.frame), r.box) for r in detected])
+        if person is None:
+            evidence.no_person += len(estimated)
+            continue
+        for row in estimated:
+            found = truth(int(row.frame), person)
+            if found is None:
+                evidence.person_absent += 1
+                continue
+            evidence.ious.append(overlap(row.box, found[0]))
+            evidence.visibility.append(found[1])
+        for row in detected:
+            found = truth(int(row.frame), person)
+            if found is not None:
+                evidence.detected_ious.append(overlap(row.box, found[0]))
+    return evidence
+
+
+def interpolation_accuracy(sequence: Sequence, rows, frames: list[int]) -> dict:
+    """How often an interpolated box is on the person its track follows.
+
+    An interpolated box is an estimate: a straight line drawn between the
+    detections either side of a gap, through frames where the detector saw
+    nobody (usually because the person was occluded). It is drawn dashed in
+    the final video, but a dashed box is still a claim about where the target
+    is, so this checks the claim against ground truth.
+
+    Each track's person is the majority ground-truth id over its *detected*
+    rows -- a row is on a person when it overlaps their box by
+    ``IOU_THRESHOLD`` -- so the estimate is judged against who the track was
+    actually following, not against whoever happens to be nearest. An
+    interpolated row is a hit when it overlaps that person's box in its frame
+    by ``IOU_THRESHOLD``. Rows that cannot be judged are counted, not
+    dropped: ``no_person`` when the track follows nobody the benchmark scores,
+    ``person_absent`` when its person is not annotated as a scored target in
+    that frame.
+
+    ``mean_visibility`` is the person's annotated visibility over the judged
+    rows: low values confirm the gaps really are occlusions. The
+    ``detected_*`` keys score the detected rows of the same tracks the same
+    way, as the reference an estimate can at best match. Only rows whose
+    frame is in ``frames`` are considered.
+    """
+    return interpolation_evidence(sequence, rows, frames).summary()
 
 
 def link_precision(sequence: Sequence, tracklets, links) -> dict[str, int]:
