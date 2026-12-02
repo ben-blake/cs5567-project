@@ -1,0 +1,24 @@
+{
+  "reid_resnet18_hard_market_batch (untrained)": {
+    "parameters": 11505856,
+    "pair_accuracy": 0.5385,
+    "rank1": 0.44871795177459717,
+    "mAP": 0.25040584802627563,
+    "queries": 2574,
+    "crops": 4128,
+    "identities": 121,
+    "junk_window": 60,
+    "flip": true
+  },
+  "reid_resnet18_hard_market_batch": {
+    "parameters": 11505856,
+    "pair_accuracy": 0.839,
+    "rank1": 0.4599844515323639,
+    "mAP": 0.343457967042923,
+    "queries": 2574,
+    "crops": 4128,
+    "identities": 121,
+    "junk_window": 60,
+    "flip": true
+  }
+}
