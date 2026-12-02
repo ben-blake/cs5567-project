@@ -65,6 +65,8 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--same-scene-negatives", type=float, default=1.0,
                         help="share of negative pairs drawn from the same sequence")
+    parser.add_argument("--freeze-trunk", action="store_true",
+                        help="ResNet-18 only: freeze all but the last residual stage")
     parser.add_argument("--market1501", action="store_true",
                         help="add Market-1501 training identities (cross-camera positives)")
     parser.add_argument("--min-positive-gap", type=int, default=60,
@@ -107,12 +109,18 @@ def main() -> None:
         batch_size=args.batch_size, num_workers=args.workers)
 
     model = SiameseNetwork(backbone=args.backbone)
+    if args.freeze_trunk and args.backbone == "resnet18":
+        # Keep ImageNet's early filters; adapt only the last stage and the head.
+        for module in list(model.features.children())[:-1]:
+            for param in module.parameters():
+                param.requires_grad = False
     lr = args.lr or (3e-4 if args.backbone == "resnet18" else 1e-3)
     before = {"pair_accuracy": pair_accuracy(model, val_loader, device=device),
               **retrieval_metrics(model, val_ids, reid_transform(False), device=device)}
     print(f"before training: {before}")
 
-    suffix = "_hard_market" if args.market1501 else "_hard"
+    suffix = ("_hard_market" if args.market1501 else "_hard") + (
+        "_frozen" if args.freeze_trunk else "")
     out = args.out or PATHS.checkpoints / f"reid_{args.backbone}{suffix}.pt"
     history = train_reid(model, train_loader, epochs=args.epochs, learning_rate=lr,
                          device=device, val_loader=val_loader, checkpoint_path=out, log_every=0)
@@ -125,6 +133,7 @@ def main() -> None:
                                "same_scene_negatives": args.same_scene_negatives,
                                "min_positive_gap": args.min_positive_gap,
                                "market1501": args.market1501,
+                               "freeze_trunk": args.freeze_trunk,
                                "pairs_per_epoch": args.pairs,
                                "parameters": sum(p.numel() for p in model.parameters()),
                                "before": before, "after": after, "history": history},
