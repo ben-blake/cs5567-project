@@ -33,11 +33,12 @@ from mot.track.tracker import FINAL_CONFIG  # noqa: E402
 
 GRID = {
     "low_score_threshold": [0.7, 0.5],            # 0.7 = no second pass
-    "max_interpolation_gap": [20, 40],
-    "online_appearance_gate": [0.6, 0.4, 0.3],     # cosine distance vetoing an online match
-    "stitch_distance": [0.0, 0.1, 0.15, 0.25],     # 0 = no stitching
-    "stitch_position": [0.5, 0.25],                # box heights of slack around the prediction
+    "iou_threshold": [0.3, 0.5],                   # overlap needed for an online match
+    "max_age": [30, 10],                           # frames a lost track stays matchable online
+    "online_appearance_gate": [0.6, 0.3, 0.2],     # cosine distance vetoing an online match
+    "stitch_distance": [0.0, 0.15, 0.25],          # 0 = no stitching
 }
+MAX_INTERPOLATION_GAP = 40
 MIN_LENGTH = 15
 
 _CACHE: dict = {}
@@ -58,14 +59,14 @@ def score(job):
     sequence, dets, emb = _load(detector, reid, seq)
     frames = list(range(1, sequence.info.seq_length + 1))
     kwargs = {**FINAL_CONFIG, "low_score_threshold": params["low_score_threshold"],
+              "iou_threshold": params["iou_threshold"], "max_age": params["max_age"],
               "max_appearance_distance": params["online_appearance_gate"]}
     run = run_tracker(
         dets, frames, emb, kwargs, offline=True,
-        max_interpolation_gap=params["max_interpolation_gap"],
+        max_interpolation_gap=MAX_INTERPOLATION_GAP,
         min_length=MIN_LENGTH,
         enable_stitch=params["stitch_distance"] > 0,
-        stitch_config=StitchConfig(max_appearance_distance=params["stitch_distance"],
-                                   position_base=params["stitch_position"]),
+        stitch_config=StitchConfig(max_appearance_distance=params["stitch_distance"]),
     )
     report = evaluate(sequence, run.predictions(), frames)
     long = [t for t in report.targets if t.gt_frames >= 100]
@@ -103,10 +104,10 @@ def main() -> None:
                            for m in ("over_95", "people", "impure", "long_tracks",
                                      "links_correct", "links_wrong", "links_unknown")}})
     summary.sort(key=lambda s: -s["idf1"])
-    for s in summary[:15]:
-        print(f"low {s['low_score_threshold']} gap {s['max_interpolation_gap']:2d} "
-              f"gate {s['online_appearance_gate']} stitch {s['stitch_distance']:.2f}/"
-              f"{s['stitch_position']:.2f} | IDF1 {s['idf1']:.4f} MOTA {s['mota']:.4f} "
+    for s in summary[:18]:
+        print(f"low {s['low_score_threshold']} iou {s['iou_threshold']} age {s['max_age']:2d} "
+              f"gate {s['online_appearance_gate']} stitch {s['stitch_distance']:.2f} "
+              f"| IDF1 {s['idf1']:.4f} MOTA {s['mota']:.4f} "
               f"medcov {s['median_coverage']:.3f} >=95% {s['over_95']} "
               f"impure {s['impure']}/{s['long_tracks']} "
               f"links ok/wrong/unk {s['links_correct']}/{s['links_wrong']}/{s['links_unknown']}")

@@ -203,37 +203,51 @@ def _track_purity(events, min_frames: int = 30, purity: float = 0.9) -> dict[str
     return {"long_tracks": long_tracks, "impure_tracks": int(impure)}
 
 
-def tracklet_people(sequence: Sequence, tracklets) -> dict[int, int | None]:
-    """The ground-truth person each tracklet mostly follows (None if nobody)."""
+def tracklet_people(
+    sequence: Sequence, tracklets, span: int = 10
+) -> dict[int, tuple[int | None, int | None]]:
+    """The ground-truth person at the start and at the end of each tracklet.
+
+    Taken as the majority over the first and last ``span`` matched frames. A
+    tracklet's two ends can differ when the online tracker let it hop between
+    people, which is why a link is judged on the ends it actually joins rather
+    than on each tracklet's overall majority.
+    """
     wanted = {int(f) for t in tracklets for f in t.frames}
     gt = load_ground_truth(sequence, wanted)
-    result: dict[int, int | None] = {}
+
+    def person(frame: int, box: np.ndarray) -> int | None:
+        gt_boxes, gt_ids, _ = gt.targets.get(frame, (np.zeros((0, 4), np.float32), [], None))
+        if len(gt_boxes) == 0:
+            return None
+        overlap = iou_matrix(box[None, :], gt_boxes)[0]
+        best = int(overlap.argmax())
+        return gt_ids[best] if overlap[best] >= IOU_THRESHOLD else None
+
+    def majority(people: list[int | None]) -> int | None:
+        known = [p for p in people if p is not None]
+        return max(set(known), key=known.count) if known else None
+
+    result = {}
     for tracklet in tracklets:
-        votes: dict[int, int] = {}
-        for frame, box in zip(tracklet.frames, tracklet.boxes, strict=True):
-            gt_boxes, gt_ids, _ = gt.targets.get(
-                int(frame), (np.zeros((0, 4), np.float32), [], None))
-            if len(gt_boxes) == 0:
-                continue
-            overlap = iou_matrix(box[None, :], gt_boxes)[0]
-            best = int(overlap.argmax())
-            if overlap[best] >= IOU_THRESHOLD:
-                votes[gt_ids[best]] = votes.get(gt_ids[best], 0) + 1
-        result[tracklet.track_id] = max(votes, key=votes.get) if votes else None
+        people = [person(int(f), b) for f, b in zip(tracklet.frames, tracklet.boxes, strict=True)]
+        result[tracklet.track_id] = (majority(people[:span]), majority(people[-span:]))
     return result
 
 
 def link_precision(sequence: Sequence, tracklets, links) -> dict[str, int]:
     """Check every stitch against ground truth.
 
-    A link is correct when both tracklets mostly follow the same person, wrong
-    when they follow different people, and unknown when either follows nobody
-    the benchmark scores (a distractor or a false positive).
+    A link is correct when the person at the end of the earlier tracklet is
+    the person at the start of the later one, wrong when they differ, and
+    unknown when either end is on nobody the benchmark scores (a distractor
+    or a false positive).
     """
     people = tracklet_people(sequence, tracklets)
     outcome = {"correct": 0, "wrong": 0, "unknown": 0}
     for link in links:
-        a, b = people.get(link.earlier), people.get(link.later)
+        a = people.get(link.earlier, (None, None))[1]
+        b = people.get(link.later, (None, None))[0]
         if a is None or b is None:
             outcome["unknown"] += 1
         else:
