@@ -121,6 +121,10 @@ class SequenceReport:
     gt_ids: int
     pred_ids: int
     targets: list[TargetReport]
+    #: Predicted IDs matched for 30+ frames, and how many of those spend more
+    #: than 10% of their matched frames on a second person (a merge).
+    long_tracks: int = 0
+    impure_tracks: int = 0
 
     def summary(self) -> dict:
         data = asdict(self)
@@ -181,7 +185,60 @@ def evaluate(
         gt_ids=int(row["num_unique_objects"]),
         pred_ids=len(pred_ids_seen),
         targets=_target_reports(accumulator.mot_events, visibility),
+        **_track_purity(accumulator.mot_events),
     )
+
+
+def _track_purity(events, min_frames: int = 30, purity: float = 0.9) -> dict[str, int]:
+    """Count predicted IDs that are shared between people."""
+    matched = events[events["Type"].isin(["MATCH", "SWITCH"])]
+    counts = matched.groupby(["HId", "OId"]).size()
+    long_tracks = impure = 0
+    for _, per_person in counts.groupby(level=0):
+        total = int(per_person.sum())
+        if total < min_frames:
+            continue
+        long_tracks += 1
+        impure += int(per_person.max()) / total < purity
+    return {"long_tracks": long_tracks, "impure_tracks": int(impure)}
+
+
+def tracklet_people(sequence: Sequence, tracklets) -> dict[int, int | None]:
+    """The ground-truth person each tracklet mostly follows (None if nobody)."""
+    wanted = {int(f) for t in tracklets for f in t.frames}
+    gt = load_ground_truth(sequence, wanted)
+    result: dict[int, int | None] = {}
+    for tracklet in tracklets:
+        votes: dict[int, int] = {}
+        for frame, box in zip(tracklet.frames, tracklet.boxes, strict=True):
+            gt_boxes, gt_ids, _ = gt.targets.get(
+                int(frame), (np.zeros((0, 4), np.float32), [], None))
+            if len(gt_boxes) == 0:
+                continue
+            overlap = iou_matrix(box[None, :], gt_boxes)[0]
+            best = int(overlap.argmax())
+            if overlap[best] >= IOU_THRESHOLD:
+                votes[gt_ids[best]] = votes.get(gt_ids[best], 0) + 1
+        result[tracklet.track_id] = max(votes, key=votes.get) if votes else None
+    return result
+
+
+def link_precision(sequence: Sequence, tracklets, links) -> dict[str, int]:
+    """Check every stitch against ground truth.
+
+    A link is correct when both tracklets mostly follow the same person, wrong
+    when they follow different people, and unknown when either follows nobody
+    the benchmark scores (a distractor or a false positive).
+    """
+    people = tracklet_people(sequence, tracklets)
+    outcome = {"correct": 0, "wrong": 0, "unknown": 0}
+    for link in links:
+        a, b = people.get(link.earlier), people.get(link.later)
+        if a is None or b is None:
+            outcome["unknown"] += 1
+        else:
+            outcome["correct" if a == b else "wrong"] += 1
+    return outcome
 
 
 def _target_reports(events, visibility: dict[tuple[int, int], float]) -> list[TargetReport]:
