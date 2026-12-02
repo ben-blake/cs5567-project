@@ -48,11 +48,12 @@ class Tracklet:
         return len(self.frames)
 
     def appearance(self, which: str, count: int = 10) -> np.ndarray | None:
-        """Mean unit embedding of the first or last ``count`` confident frames."""
+        """Mean unit embedding of the first (``head``) or last (``tail``)
+        ``count`` confident frames, or of all of them (``whole``)."""
         known = [e for e in self.embeddings if e is not None]
         if not known:
             return None
-        chosen = known[:count] if which == "head" else known[-count:]
+        chosen = {"head": known[:count], "tail": known[-count:]}.get(which, known)
         mean = np.mean(chosen, axis=0)
         return mean / max(float(np.linalg.norm(mean)), 1e-9)
 
@@ -141,7 +142,12 @@ def stitch(
             head = b.appearance("head")
             if head is None:
                 continue
-            distance = float(1.0 - tail @ head)
+            # Both views must agree. The frames either side of the gap are the
+            # most recent evidence, but a track often ends *because* someone
+            # stepped in front, so its last crops are partly of that person;
+            # the whole-tracklet mean is steadier.
+            distance = max(float(1.0 - tail @ head),
+                           float(1.0 - a.appearance("whole") @ b.appearance("whole")))
             if distance > config.max_appearance_distance:
                 continue
 
