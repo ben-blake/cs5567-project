@@ -50,7 +50,8 @@ def main() -> None:
     results = {}
     for path in args.checkpoints:
         trained = load_checkpoint(path)
-        untrained = SiameseNetwork(backbone=trained.backbone)   # pretrained trunk, fresh head
+        # Pretrained trunk (ResNet-18) or random weights (small CNN), fresh head.
+        untrained = SiameseNetwork(backbone=trained.backbone, last_stride=trained.last_stride)
         for name, model in ((f"{path.stem} (untrained)", untrained), (path.stem, trained)):
             model = model.to(device).eval()
             results[name] = {

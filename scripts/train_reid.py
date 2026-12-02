@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from mot.config import PATHS, describe_environment, get_device  # noqa: E402
 from mot.data.augment import reid_transform  # noqa: E402
 from mot.data.datasets import (  # noqa: E402
+    ReIDIdentityBatches,
     ReIDPairDataset,
     export_mot16_crops,
     market1501_cameras,
@@ -29,7 +30,12 @@ from mot.data.datasets import (  # noqa: E402
 )
 from mot.data.mot16 import resolve_sequence  # noqa: E402
 from mot.reid.siamese import SiameseNetwork  # noqa: E402
-from mot.reid.train import pair_accuracy, retrieval_metrics, train_reid  # noqa: E402
+from mot.reid.train import (  # noqa: E402
+    pair_accuracy,
+    retrieval_metrics,
+    train_reid,
+    train_reid_batches,
+)
 from mot.splits import TRAIN, VALIDATION  # noqa: E402
 
 
@@ -65,6 +71,10 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--same-scene-negatives", type=float, default=1.0,
                         help="share of negative pairs drawn from the same sequence")
+    parser.add_argument("--batch-pairs", action="store_true",
+                        help="identity-balanced batches with the all-pairs contrastive loss")
+    parser.add_argument("--last-stride", type=int, default=2, choices=[1, 2],
+                        help="ResNet-18 only: stride of the last residual stage")
     parser.add_argument("--freeze-trunk", action="store_true",
                         help="ResNet-18 only: freeze all but the last residual stage")
     parser.add_argument("--market1501", action="store_true",
@@ -108,7 +118,7 @@ def main() -> None:
                         frames=val_frames, min_positive_gap=60),
         batch_size=args.batch_size, num_workers=args.workers)
 
-    model = SiameseNetwork(backbone=args.backbone)
+    model = SiameseNetwork(backbone=args.backbone, last_stride=args.last_stride)
     if args.freeze_trunk and args.backbone == "resnet18":
         # Keep ImageNet's early filters; adapt only the last stage and the head.
         for module in list(model.features.children())[:-1]:
@@ -120,11 +130,29 @@ def main() -> None:
     print(f"before training: {before}")
 
     suffix = ("_hard_market" if args.market1501 else "_hard") + (
-        "_frozen" if args.freeze_trunk else "")
+        "_frozen" if args.freeze_trunk else "") + ("_batch" if args.batch_pairs else "")
     out = args.out or PATHS.checkpoints / f"reid_{args.backbone}{suffix}.pt"
-    history = train_reid(model, train_loader, epochs=args.epochs, learning_rate=lr,
-                         device=device, val_loader=val_loader, checkpoint_path=out, log_every=0)
-    after = {"pair_accuracy": history[-1]["val_accuracy"],
+    if args.batch_pairs:
+        per_epoch = max(1, args.pairs // 64)
+        batches = ReIDIdentityBatches(train_ids, train_groups, reid_transform(True),
+                                      batches=args.epochs * per_epoch, seed=args.seed)
+        batch_loader = DataLoader(batches, batch_size=None, shuffle=False,
+                                  num_workers=args.workers)
+
+        def evaluate(m):
+            r = retrieval_metrics(m, val_ids, reid_transform(False), device=device)
+            return {"val_rank1": r["rank1"], "val_mAP": r["mAP"]}
+
+        history = train_reid_batches(model, batch_loader, epochs=args.epochs,
+                                     batches_per_epoch=per_epoch, learning_rate=lr,
+                                     device=device, checkpoint_path=out, evaluate=evaluate)
+        final_accuracy = pair_accuracy(model, val_loader, device=device)
+    else:
+        history = train_reid(model, train_loader, epochs=args.epochs, learning_rate=lr,
+                             device=device, val_loader=val_loader, checkpoint_path=out,
+                             log_every=0)
+        final_accuracy = history[-1]["val_accuracy"]
+    after = {"pair_accuracy": final_accuracy,
              **retrieval_metrics(model, val_ids, reid_transform(False), device=device)}
     print(f"after training:  {after}")
 
@@ -134,6 +162,8 @@ def main() -> None:
                                "min_positive_gap": args.min_positive_gap,
                                "market1501": args.market1501,
                                "freeze_trunk": args.freeze_trunk,
+                               "batch_pairs": args.batch_pairs,
+                               "last_stride": args.last_stride,
                                "pairs_per_epoch": args.pairs,
                                "parameters": sum(p.numel() for p in model.parameters()),
                                "before": before, "after": after, "history": history},

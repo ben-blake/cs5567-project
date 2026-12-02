@@ -227,6 +227,60 @@ class ReIDPairDataset(Dataset):
         return self._load(first), self._load(second), torch.tensor(1.0 if same else 0.0)
 
 
+class ReIDIdentityBatches(Dataset):
+    """Each item is a whole batch: P identities from one scene, K crops each.
+
+    Drawing the P people from a single scene (one MOT16 sequence, or
+    Market-1501) means every negative pair in the batch shares a background,
+    so background cannot separate them. Batches are a pure function of
+    ``(seed, index)``: the result does not depend on how many DataLoader
+    workers there are. Use with ``DataLoader(batch_size=None)``.
+    """
+
+    def __init__(
+        self,
+        identities: dict[int, list[Path]],
+        groups: dict[int, str],
+        transform,
+        batches: int,
+        people: int = 16,
+        crops_per_person: int = 4,
+        seed: int = 0,
+    ):
+        self.identities = {k: v for k, v in identities.items() if len(v) >= 2}
+        self.transform = transform
+        self.batches = batches
+        self.people = people
+        self.crops_per_person = crops_per_person
+        self.seed = seed
+        self._by_group: dict[str, list[int]] = {}
+        for identity in sorted(self.identities):
+            self._by_group.setdefault(groups.get(identity, ""), []).append(identity)
+        self._by_group = {g: ids for g, ids in self._by_group.items() if len(ids) >= 2}
+        self._groups = sorted(self._by_group)
+        # Larger scenes are visited more often, in proportion to their people.
+        self._weights = [len(self._by_group[g]) for g in self._groups]
+
+    def __len__(self) -> int:
+        return self.batches
+
+    def __getitem__(self, index: int):
+        rng = random.Random(self.seed * 1_000_003 + index)
+        group = rng.choices(self._groups, weights=self._weights)[0]
+        members = self._by_group[group]
+        chosen = rng.sample(members, min(self.people, len(members)))
+        images, labels = [], []
+        for identity in chosen:
+            crops = self.identities[identity]
+            picks = (rng.sample(crops, self.crops_per_person)
+                     if len(crops) >= self.crops_per_person
+                     else rng.choices(crops, k=self.crops_per_person))
+            for path in picks:
+                images.append(self.transform(Image.open(path).convert("RGB")))
+                labels.append(identity)
+        return torch.stack(images), torch.tensor(labels)
+
+
 def parse_market1501_filename(name: str) -> tuple[int, int] | None:
     """``0002_c1s1_000451_03.jpg`` -> ``(person_id, camera_id)``.
 

@@ -54,13 +54,15 @@ class SiameseNetwork(nn.Module):
         in_channels: int = 3,
         backbone: str = "small",
         pretrained: bool = True,
+        last_stride: int = 2,
     ):
         super().__init__()
         self.embedding_dim = embedding_dim
         self.backbone = backbone
+        self.last_stride = last_stride
 
         if backbone == "resnet18":
-            self._build_resnet18(embedding_dim, pretrained)
+            self._build_resnet18(embedding_dim, pretrained, last_stride)
             return
         if backbone != "small":
             raise ValueError(f"unknown backbone {backbone!r}")
@@ -83,7 +85,7 @@ class SiameseNetwork(nn.Module):
             nn.Linear(512, embedding_dim),
         )
 
-    def _build_resnet18(self, embedding_dim: int, pretrained: bool) -> None:
+    def _build_resnet18(self, embedding_dim: int, pretrained: bool, last_stride: int) -> None:
         """ImageNet-pretrained ResNet-18 trunk, fine-tuned as the Siamese branch.
 
         The from-scratch branch above learns colour and texture from a few
@@ -94,6 +96,12 @@ class SiameseNetwork(nn.Module):
         from torchvision.models import ResNet18_Weights, resnet18
 
         trunk = resnet18(weights=ResNet18_Weights.DEFAULT if pretrained else None)
+        if last_stride == 1:
+            # A 128x64 crop reaches the last stage as 8x4; striding again
+            # leaves 4x2, eight cells to describe a whole person. Removing the
+            # stride keeps the pretrained weights and doubles the resolution.
+            trunk.layer4[0].conv1.stride = (1, 1)
+            trunk.layer4[0].downsample[0].stride = (1, 1)
         self.features = nn.Sequential(*list(trunk.children())[:-2])   # 128x64 -> 4x2
         self.pool = nn.AdaptiveAvgPool2d(1)
         self.embed = nn.Sequential(
@@ -143,6 +151,32 @@ class ContrastiveLoss(nn.Module):
         return 0.5 * (same + different).mean()
 
 
+class BatchContrastiveLoss(nn.Module):
+    """Contrastive loss over *every* pair in a batch of labelled crops.
+
+    A batch of P people with K crops each holds ``PK(PK-1)/2`` pairs, against
+    ``PK/2`` when pairs are drawn one at a time, so each step carries far more
+    signal. Positives are averaged; negatives are averaged over those still
+    inside the margin, so the many already-separated pairs do not dilute the
+    few that matter.
+    """
+
+    def __init__(self, margin: float = 1.0):
+        super().__init__()
+        self.margin = margin
+
+    def forward(self, embeddings: torch.Tensor, labels: torch.Tensor) -> torch.Tensor:
+        distance = torch.cdist(embeddings, embeddings)
+        same = labels[:, None] == labels[None, :]
+        upper = torch.triu(torch.ones_like(same), diagonal=1)
+        positives = distance[same & upper]
+        violation = F.relu(self.margin - distance[~same & upper])
+        active = violation > 0
+        pull = positives.pow(2).mean() if positives.numel() else distance.sum() * 0
+        push = violation[active].pow(2).mean() if active.any() else distance.sum() * 0
+        return 0.5 * (pull + push)
+
+
 @torch.no_grad()
 def embed_crops(
     model: SiameseNetwork,
@@ -184,6 +218,7 @@ def save_checkpoint(model: SiameseNetwork, path: str | Path, **extra) -> Path:
             "model_state": model.state_dict(),
             "embedding_dim": model.embedding_dim,
             "backbone": model.backbone,
+            "last_stride": model.last_stride,
             **extra,
         },
         path,
@@ -197,6 +232,7 @@ def load_checkpoint(path: str | Path) -> SiameseNetwork:
         embedding_dim=checkpoint.get("embedding_dim", EMBEDDING_DIM),
         backbone=checkpoint.get("backbone", "small"),
         pretrained=False,
+        last_stride=checkpoint.get("last_stride", 2),
     )
     model.load_state_dict(checkpoint["model_state"])
     return model
