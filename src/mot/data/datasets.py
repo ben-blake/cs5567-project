@@ -97,6 +97,11 @@ class ReIDPairDataset(Dataset):
         seed: int = 0,
         cameras: dict[Path, int] | None = None,
         prefer_cross_camera: bool = True,
+        resample_each_epoch: bool = True,
+        groups: dict[int, str] | None = None,
+        same_group_negatives: float = 0.0,
+        frames: dict[Path, int] | None = None,
+        min_positive_gap: int = 0,
     ):
         # An identity needs two crops to form a positive pair.
         self.identities = {k: v for k, v in identities.items() if len(v) >= 2}
@@ -109,7 +114,24 @@ class ReIDPairDataset(Dataset):
         self.positive_ratio = positive_ratio
         self.cameras = cameras or {}
         self.prefer_cross_camera = prefer_cross_camera and bool(self.cameras)
+        self.seed = seed
+        self.resample_each_epoch = resample_each_epoch
+        #: identity -> scene (e.g. sequence). Negatives drawn from the same
+        #: scene cannot be told apart by background, which forces the network
+        #: to look at the person.
+        self.groups = groups or {}
+        self.same_group_negatives = same_group_negatives
+        self._by_group: dict[str, list[int]] = {}
+        for identity in self.ids:
+            group = self.groups.get(identity)
+            if group is not None:
+                self._by_group.setdefault(group, []).append(identity)
+        #: crop -> frame number. Positives closer than ``min_positive_gap``
+        #: frames are near-duplicates and teach nothing.
+        self.frames = frames or {}
+        self.min_positive_gap = min_positive_gap
         self._rng = random.Random(seed)
+        self._rng_owner: int | None = None
 
     def _positive_pair(self, identity: int) -> tuple[Path, Path]:
         """Two crops of one person, from different cameras where possible.
@@ -121,9 +143,16 @@ class ReIDPairDataset(Dataset):
         (Zheng et al., ICCV 2015, Sec. 3), so we train the way it scores.
         """
         crops = self.identities[identity]
-        if not self.prefer_cross_camera:
-            first, second = self._rng.sample(crops, 2)
-            return first, second
+        if not self.prefer_cross_camera or self._lacks_camera(crops):
+            first = self._rng.choice(crops)
+            if self.min_positive_gap and first in self.frames:
+                distant = [
+                    p for p in crops
+                    if abs(self.frames.get(p, 10**9) - self.frames[first]) >= self.min_positive_gap
+                ]
+                if distant:
+                    return first, self._rng.choice(distant)
+            return first, self._rng.choice([p for p in crops if p is not first])
 
         first = self._rng.choice(crops)
         other_camera = [
@@ -142,6 +171,37 @@ class ReIDPairDataset(Dataset):
     def __len__(self) -> int:
         return self.pairs_per_epoch
 
+    def _lacks_camera(self, crops: list[Path]) -> bool:
+        """True for identities without camera labels (MOT16 crops in a mixed set)."""
+        return crops[0] not in self.cameras
+
+    def _negative_pair(self) -> tuple[int, int]:
+        """Two different identities, from the same scene when asked to."""
+        if self._by_group and self._rng.random() < self.same_group_negatives:
+            id_a = self._rng.choice(self.ids)
+            peers = [i for i in self._by_group.get(self.groups.get(id_a), []) if i != id_a]
+            if peers:
+                return id_a, self._rng.choice(peers)
+        id_a, id_b = self._rng.sample(self.ids, 2)
+        return id_a, id_b
+
+    def _seed_for_worker(self) -> None:
+        """Give each DataLoader worker its own random stream.
+
+        Every worker receives a copy of this dataset, generator state and
+        all. Left alone, N workers draw the *same* pairs, so an epoch holds
+        only 1/N distinct pairs. Training pairs also change between epochs;
+        validation pairs (``resample_each_epoch=False``) stay fixed.
+        """
+        info = torch.utils.data.get_worker_info()
+        if info is None:
+            return
+        epoch_seed = torch.initial_seed() if self.resample_each_epoch else 0
+        owner = hash((info.id, epoch_seed))
+        if self._rng_owner != owner:
+            self._rng = random.Random(hash((self.seed, info.id, epoch_seed)))
+            self._rng_owner = owner
+
     def _load(self, path: Path) -> torch.Tensor:
         image = Image.open(path).convert("RGB")
         if self.transform is not None:
@@ -154,16 +214,71 @@ class ReIDPairDataset(Dataset):
         # `index` is unused on purpose: pairs are drawn at random rather than
         # enumerated, so __len__ sets how many pairs make an epoch, not which.
         del index
+        self._seed_for_worker()
         same = self._rng.random() < self.positive_ratio
 
         if same:
             first, second = self._positive_pair(self._rng.choice(self.ids))
         else:
-            id_a, id_b = self._rng.sample(self.ids, 2)
+            id_a, id_b = self._negative_pair()
             first = self._rng.choice(self.identities[id_a])
             second = self._rng.choice(self.identities[id_b])
 
         return self._load(first), self._load(second), torch.tensor(1.0 if same else 0.0)
+
+
+class ReIDIdentityBatches(Dataset):
+    """Each item is a whole batch: P identities from one scene, K crops each.
+
+    Drawing the P people from a single scene (one MOT16 sequence, or
+    Market-1501) means every negative pair in the batch shares a background,
+    so background cannot separate them. Batches are a pure function of
+    ``(seed, index)``: the result does not depend on how many DataLoader
+    workers there are. Use with ``DataLoader(batch_size=None)``.
+    """
+
+    def __init__(
+        self,
+        identities: dict[int, list[Path]],
+        groups: dict[int, str],
+        transform,
+        batches: int,
+        people: int = 16,
+        crops_per_person: int = 4,
+        seed: int = 0,
+    ):
+        self.identities = {k: v for k, v in identities.items() if len(v) >= 2}
+        self.transform = transform
+        self.batches = batches
+        self.people = people
+        self.crops_per_person = crops_per_person
+        self.seed = seed
+        self._by_group: dict[str, list[int]] = {}
+        for identity in sorted(self.identities):
+            self._by_group.setdefault(groups.get(identity, ""), []).append(identity)
+        self._by_group = {g: ids for g, ids in self._by_group.items() if len(ids) >= 2}
+        self._groups = sorted(self._by_group)
+        # Larger scenes are visited more often, in proportion to their people.
+        self._weights = [len(self._by_group[g]) for g in self._groups]
+
+    def __len__(self) -> int:
+        return self.batches
+
+    def __getitem__(self, index: int):
+        rng = random.Random(self.seed * 1_000_003 + index)
+        group = rng.choices(self._groups, weights=self._weights)[0]
+        members = self._by_group[group]
+        chosen = rng.sample(members, min(self.people, len(members)))
+        images, labels = [], []
+        for identity in chosen:
+            crops = self.identities[identity]
+            picks = (rng.sample(crops, self.crops_per_person)
+                     if len(crops) >= self.crops_per_person
+                     else rng.choices(crops, k=self.crops_per_person))
+            for path in picks:
+                images.append(self.transform(Image.open(path).convert("RGB")))
+                labels.append(identity)
+        return torch.stack(images), torch.tensor(labels)
 
 
 def parse_market1501_filename(name: str) -> tuple[int, int] | None:

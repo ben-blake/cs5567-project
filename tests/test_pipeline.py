@@ -168,3 +168,58 @@ class TestPipeline:
         output = render_results(sequence, results, tmp_path / "out.mp4", highlight_id=1)
 
         assert output.is_file() and output.stat().st_size > 0
+
+
+def test_reid_pairs_differ_across_dataloader_workers(tmp_path, monkeypatch):
+    """Workers must not replay one another's pairs (they used to).
+
+    Each DataLoader worker gets a copy of the dataset; simulate two of them
+    in-process rather than spawning real workers.
+    """
+    import copy
+    from types import SimpleNamespace
+
+    import torch
+    from PIL import Image
+
+    from mot.data.datasets import ReIDPairDataset
+
+    identities = {}
+    for identity in range(6):
+        for k in range(3):
+            path = tmp_path / f"{identity}_{k}.png"
+            Image.new("RGB", (8, 16), (identity * 40, k * 80, 0)).save(path)
+            identities.setdefault(identity, []).append(path)
+    dataset = ReIDPairDataset(identities, pairs_per_epoch=64, seed=0)
+
+    def draws(worker_id):
+        replica = copy.deepcopy(dataset)
+        monkeypatch.setattr(torch.utils.data, "get_worker_info",
+                            lambda: SimpleNamespace(id=worker_id))
+        return torch.stack([replica[i][0] for i in range(8)])
+
+    assert not torch.equal(draws(0), draws(1))
+
+
+def test_same_scene_negatives_and_distant_positives(tmp_path):
+    """Hard pairs: negatives share a scene, positives are far apart in time."""
+    from PIL import Image
+
+    from mot.data.datasets import ReIDPairDataset
+
+    identities, groups, frames = {}, {}, {}
+    for identity in range(6):
+        for frame in (1, 2, 200):
+            path = tmp_path / f"{identity}_{frame}.png"
+            Image.new("RGB", (8, 16)).save(path)
+            identities.setdefault(identity, []).append(path)
+            frames[path] = frame
+        groups[identity] = "A" if identity < 3 else "B"
+
+    dataset = ReIDPairDataset(identities, seed=0, groups=groups, same_group_negatives=1.0,
+                              frames=frames, min_positive_gap=60)
+    for _ in range(200):
+        a, b = dataset._negative_pair()
+        assert groups[a] == groups[b] and a != b
+        first, second = dataset._positive_pair(0)
+        assert abs(frames[first] - frames[second]) >= 60

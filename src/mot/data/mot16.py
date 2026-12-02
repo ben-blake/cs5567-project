@@ -220,3 +220,19 @@ def find_sequences(root: str | Path) -> list[Sequence]:
         for child in sorted(root.iterdir())
         if (child / "seqinfo.ini").is_file()
     ]
+
+
+def resolve_sequence(name: str, mot16_root: str | Path | None = None) -> Sequence:
+    """Find a sequence by name in either split, or treat ``name`` as a path."""
+    candidate = Path(name)
+    if (candidate / "seqinfo.ini").is_file():
+        return Sequence(candidate)
+    if mot16_root is None:
+        from ..config import PATHS
+
+        mot16_root = PATHS.mot16
+    for split in ("train", "test"):
+        path = Path(mot16_root) / split / name
+        if (path / "seqinfo.ini").is_file():
+            return Sequence(path)
+    raise FileNotFoundError(f"sequence {name!r} not found under {mot16_root}")

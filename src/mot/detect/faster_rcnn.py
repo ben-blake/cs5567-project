@@ -43,8 +43,22 @@ def build_model(
     )
 
     # Swap the 91-class COCO predictor for one sized to our label set.
-    in_features = model.roi_heads.box_predictor.cls_score.in_features
+    coco_predictor = model.roi_heads.box_predictor
+    in_features = coco_predictor.cls_score.in_features
     model.roi_heads.box_predictor = FastRCNNPredictor(in_features, num_classes)
+
+    if pretrained and num_classes == NUM_CLASSES:
+        # Seed the new head with COCO's own background and person rows, so
+        # fine-tuning starts from the pretrained person detector instead of
+        # from a random classifier that has to relearn what a person is.
+        new = model.roi_heads.box_predictor
+        with torch.no_grad():
+            rows = [0, COCO_PERSON]
+            new.cls_score.weight.copy_(coco_predictor.cls_score.weight[rows])
+            new.cls_score.bias.copy_(coco_predictor.cls_score.bias[rows])
+            box_rows = [r * 4 + k for r in rows for k in range(4)]
+            new.bbox_pred.weight.copy_(coco_predictor.bbox_pred.weight[box_rows])
+            new.bbox_pred.bias.copy_(coco_predictor.bbox_pred.bias[box_rows])
 
     if freeze_backbone:
         for param in model.backbone.parameters():

@@ -7,6 +7,9 @@ dependencies = [
     "torch>=2.0",
     "torchvision>=0.15",
     "numpy>=1.24",
+    # The last torch wheel for Intel macOS (2.2.x) is built against NumPy 1.x
+    # and cannot import NumPy 2. Every other platform takes current NumPy.
+    "numpy<2; sys_platform == 'darwin' and platform_machine == 'x86_64'",
     "scipy>=1.10",
     "pillow>=9.1",  # Image.Transpose enum
     "opencv-python-headless>=4.8",
@@ -15,6 +18,13 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Evaluation against ground truth and browser-playable H.264 video.
+final = [
+    "motmetrics>=1.4",
+    "imageio-ffmpeg>=0.4",
+    # motmetrics needs pandas; recent pandas will not load on NumPy 1.x.
+    "pandas<2.3; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+]
 dev = ["pytest>=7.4", "ruff==0.17.0"]
 
 [build-system]

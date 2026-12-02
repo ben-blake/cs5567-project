@@ -1,0 +1,15 @@
+# Runtime dependencies. Equivalent to `pip install -e .` plus the extras
+# used for the final results; versions are minimums, as in pyproject.toml.
+# Tested with torch 2.2 on macOS (CPU) and the Colab default build (CUDA).
+torch>=2.0
+torchvision>=0.15
+numpy>=1.24
+numpy<2; sys_platform == "darwin" and platform_machine == "x86_64"     # torch 2.2 on Intel Macs
+pandas<2.3; sys_platform == "darwin" and platform_machine == "x86_64"  # via motmetrics
+scipy>=1.10
+pillow>=9.1
+opencv-python-headless>=4.8
+tqdm>=4.65
+matplotlib>=3.7
+motmetrics>=1.4       # MOTA / IDF1 evaluation (scripts/evaluate_tracking.py)
+imageio-ffmpeg>=0.4   # H.264 encoding for the result video
