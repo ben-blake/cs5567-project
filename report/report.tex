@@ -20,10 +20,11 @@
 \setlist{nosep,leftmargin=*}
 
 \input{numbers}
+\raggedbottom
 
 \title{\Large\bfseries Single-Target Pedestrian Tracking on MOT16 with\\
 Faster R-CNN, Siamese Re-Identification and Offline Track Linking}
-\author{Ben Blake \and Geethika Padamati \and Tina Nguyen \and Sanjana Aileni\\[2pt]
+\author{Ben Blake \quad Geethika Padamati \quad Tina Nguyen \quad Sanjana Aileni\\[3pt]
 \small Group 4, COMP-SCI 5567 Deep Learning, University of Missouri--Kansas City}
 \date{}
 
@@ -106,26 +107,25 @@ per frame, can be re-run and ablated without re-running the networks.
 \centering
 \begin{tikzpicture}[
   font=\small,
-  box/.style={draw, rounded corners=2pt, align=center, minimum height=1.05cm,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=1.15cm,
               inner sep=4pt, fill=#1},
   box/.default=white,
   arr/.style={-{Stealth[length=2.2mm]}, thick},
-  node distance=0.42cm]
+  lab/.style={above, font=\scriptsize, inner sep=2pt},
+  node distance=1.15cm]
 \node[box=gray!10] (frames) {Video\\frames};
 \node[box=blue!10, right=of frames] (det) {Faster R-CNN\\ResNet-50-FPN\\{\footnotesize heads fine-tuned}};
-\node[box=blue!10, right=of det] (crop) {Crop each box\\$128{\times}64$};
-\node[box=blue!10, right=of crop] (reid) {Siamese branch\\ResNet-18\\{\footnotesize 128-d unit embedding}};
+\node[box=blue!10, right=of det] (reid) {Siamese branch\\ResNet-18\\{\footnotesize $128{\times}64$ crop $\to$ 128-d}};
 \node[box=orange!15, right=of reid] (assoc) {Online association\\Kalman + Hungarian\\{\footnotesize IoU and appearance gates}};
-\node[box=green!15, right=of assoc] (off) {Offline stage\\stitch tracklets\\interpolate gaps};
+\node[box=green!15, right=of assoc] (off) {Offline stage\\stitch tracklets\\{\footnotesize interpolate gaps}};
 \node[box=gray!10, right=of off] (out) {Video +\\target ID};
 \draw[arr] (frames) -- (det);
-\draw[arr] (det) -- node[above,font=\scriptsize]{boxes} (crop);
-\draw[arr] (crop) -- (reid);
-\draw[arr] (reid) -- node[above,font=\scriptsize]{emb.} (assoc);
-\draw[arr] (assoc) -- node[above,font=\scriptsize]{tracklets} (off);
-\draw[arr] (off) -- (out);
+\draw[arr] (det) -- node[lab]{boxes} (reid);
+\draw[arr] (reid) -- node[lab]{embed.} (assoc);
+\draw[arr] (assoc) -- node[lab]{tracklets} (off);
+\draw[arr] (off) -- node[lab]{tracks} (out);
 \begin{scope}[on background layer]
-\node[draw=gray!60, dashed, rounded corners, fit=(det)(crop)(reid), inner sep=5pt,
+\node[draw=gray!60, dashed, rounded corners, fit=(det)(reid), inner sep=6pt,
       label={[font=\scriptsize,gray]above:run once per sequence, cached}] {};
 \end{scope}
 \end{tikzpicture}

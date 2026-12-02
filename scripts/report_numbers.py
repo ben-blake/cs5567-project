@@ -278,10 +278,10 @@ def main() -> None:
 
     # Per-sequence table for the final system.
     seq_t = ["\\begin{tabular}{@{}lrrrrrr@{}}", "\\toprule",
-             "Sequence & MOTA & MOTP & IDF1 & Recall & Prec. & Best person \\\\", "\\midrule"]
+             "Sequence & MOTA & MOTP & IDF1 & Rec. & Prec. & Best \\\\", "\\midrule"]
     for seq, c in fin["per_seq"].items():
         covered, total = best_long(c)
-        seq_t.append(f"{seq} & {c['mota']:.3f} & {c['motp']:.3f} & {c['idf1']:.3f} & "
+        seq_t.append(f"{seq.replace('MOT16-', '')} & {c['mota']:.3f} & {c['motp']:.3f} & {c['idf1']:.3f} & "
                      f"{c['recall']:.3f} & {c['precision']:.3f} & "
                      f"{covered}/{total} \\\\")
     seq_t += ["\\bottomrule", "\\end{tabular}"]

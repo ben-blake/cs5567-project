@@ -77,7 +77,7 @@
     \node[io]                     (f)  {Frames};
     \node[stage, right=of f]      (d)  {Faster R-CNN\\\textsc{fine-tuned heads}};
     \node[stage, right=of d]      (e)  {Siamese\\ResNet-18\\\textsc{128-d embedding}};
-    \node[stage, right=of e]      (a)  {Kalman +\\Hungarian\\\textsc{two passes}};
+    \node[stage, right=of e]      (a)  {Kalman +\\Hungarian\\\textsc{tight gates}};
     \node[offline, right=of a]    (o)  {Stitch +\\interpolate\\\textsc{offline}};
     \node[io, right=of o]         (v)  {Video +\\target ID};
     \draw[flow] (f)--(d); \draw[flow] (d)--(e); \draw[flow] (e)--(a);
@@ -123,7 +123,8 @@
         Precision & \PrecisionCoco & \textbf{\PrecisionFine} \\
         \bottomrule
       \end{tabular}\\[0.8em]
-      {\scriptsize Held out: MOT16-02, 09, 11. Never trained on.}
+      {\scriptsize Held out: MOT16-02, 09, 11. Never trained on.\\
+      More precise, but recall barely moved.}
   \end{columns}
 \end{frame}
 
@@ -150,7 +151,7 @@
   \end{columns}
 \end{frame}
 
-% ───────────────────────────────────────────── Tina: Re-ID (3:00)
+% ───────────────────────────────────────────── Tina: Re-ID (2:45)
 \begin{frame}{Re-identification: a Siamese network}
   \begin{columns}[T,onlytextwidth]
     \column{0.52\textwidth}\small
@@ -161,8 +162,8 @@
               128-d unit vector.
         \item Contrastive loss: pull same-person pairs together, push others
               past a margin.
-        \item Branch: midterm CNN from scratch (\ReIDSmallParams) vs.\
-              ImageNet ResNet-18 (\ReIDResParams).
+        \item Branch: ImageNet ResNet-18 (\ReIDResParams), last stride removed.
+              Baseline: the midterm CNN (\ReIDSmallParams).
       \end{itemize}
     \column{0.44\textwidth}
       \centering
@@ -179,49 +180,51 @@
   \end{columns}
 \end{frame}
 
-\begin{frame}{The network learned the scene, not the person}
+\begin{frame}{Challenge: the network learned the scene, not the person}
   \begin{columns}[T,onlytextwidth]
-    \column{0.5\textwidth}\small
+    \column{0.47\textwidth}\small
       Pair accuracy went \emph{up} with training. Retrieval on held-out people
       went \emph{down}, below an untrained network.
-      \vspace{0.4em}
+      \vspace{0.3em}
 
-      \textbf{Why:} positives always share a scene (same track); random
-      negatives usually come from another sequence. Recognising the background
-      is enough to pass, and useless when tracking, where everyone shares it.
-      \vspace{0.4em}
+      \textbf{Why:} positives share a scene (same track); random negatives
+      usually come from another video. Recognising the street passes the test.
+      \vspace{0.3em}
 
-      \textbf{Fix:} negatives from the \emph{same} sequence, positives $\ge 60$
-      frames apart, plus Market-1501's cross-camera pairs. Scored by rank-1/mAP
-      with near-duplicates excluded.
-    \column{0.46\textwidth}
+      \textbf{Fix:} 16 people from \emph{one} scene per batch, every pair in
+      the batch, plus Market-1501's cross-camera identities. Near-duplicate
+      crops excluded from the metric.
+    \column{0.5\textwidth}
       \centering\scriptsize
       \input{../report/table_reid_slides}
+      \vspace{0.3em}
+
+      {\scriptsize \ReIDIdentities{} held-out people. Still our weakest part.}
   \end{columns}
 \end{frame}
 
-% ───────────────────────────────────────────── Ben: tracker and challenge (3:00)
+% ───────────────────────────────────────────── Ben: tracker and challenges (3:15)
 \begin{frame}{Association: online, then offline}
   \begin{columns}[T,onlytextwidth]
-    \column{0.5\textwidth}\small
-      \textbf{Online, each frame}
+    \column{0.49\textwidth}\small
+      \textbf{Online, each frame: be conservative}
       \begin{enumerate}
         \item Kalman filter predicts each track's box.
-        \item Hungarian match, score $\ge 0.7$: $\;0.5\,(1-\text{IoU}) + 0.5\,$appearance.
-        \item Tracks matched last frame may take a \emph{low-score} box
-              (0.3--0.7) on overlap alone. Occluded people score low.
+        \item Hungarian match on $0.5\,(1-\text{IoU}) + 0.5\,$appearance.
+        \item Allowed only if IoU $\ge \TuneIoU$ \emph{and} appearance distance
+              $\le \TuneGate$.
+        \item A lost track stays matchable for \TuneAge{} frames.
       \end{enumerate}
-    \column{0.46\textwidth}\small
-      \textbf{Offline, once}
+    \column{0.47\textwidth}\small
+      \textbf{Offline, once: repair with hindsight}
       \begin{itemize}
         \item \textbf{Stitch} a tracklet that ends to one that starts $\le 60$
-              frames later, only if appearance \emph{and} predicted position
+              frames later, only if appearance, predicted position
               \emph{and} size all agree.
-        \item \textbf{Interpolate} gaps up to \TuneGap{} frames. Interpolated
-              boxes are drawn \emph{dashed}.
+        \item \textbf{Interpolate} gaps up to 40 frames, drawn \emph{dashed}.
       \end{itemize}
       \vspace{0.2em}
-      {\scriptsize Gates chosen by grid search (\TuneConfigs{} configurations) on held-out sequences only.}
+      {\scriptsize Chosen by grid search, \TuneConfigs{} configurations, held-out sequences only.}
   \end{columns}
 \end{frame}
 
@@ -240,48 +243,73 @@
     \column{0.46\textwidth}\small
       \begin{block}{What changed in the final design}
         \begin{itemize}
-          \item Online, only safe steps: Kalman keeps the prediction moving;
-                low-score boxes may \emph{continue} a track, never start one.
-          \item Long-gap re-acquisition moved \emph{offline}, where both
-                tracklets are complete and three gates must agree.
+          \item Online: only matches we are sure of.
+          \item ``Is this the person I lost?'' is decided \emph{offline}, with
+                both tracklets complete and three gates that must agree.
         \end{itemize}
       \end{block}
   \end{columns}
 \end{frame}
 
-% ───────────────────────────────────────────── Sanjana: results (4:00)
+\begin{frame}{Challenge: the video showed what the metric hid}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.5\textwidth}\small
+      Our first final tracker \emph{raised} IDF1. Then we watched the video:
+      \begin{itemize}
+        \item first target: lost in shade, could not be verified;
+        \item second target: \textbf{three different people under one ID}.
+      \end{itemize}
+      \vspace{0.2em}
+      So we measured merges directly:
+      \begin{itemize}
+        \item \textbf{shared tracks}: one ID on two people;
+        \item \textbf{link precision}: every stitch checked against ground truth.
+      \end{itemize}
+    \column{0.46\textwidth}\small
+      \begin{alertblock}{The online tracker was the culprit}
+        \ImpureMidTracker{} long tracks shared between people. A lost track's
+        prediction drifted for 30 frames and took whatever it landed on.
+      \end{alertblock}
+      Tight gates: \textbf{\ImpureGates}.\\[0.3em]
+      {\scriptsize Also tried ByteTrack's low-score pass: MOTA \MOTAFinal{} $\to$ \MOTALowPass. Disabled.}
+  \end{columns}
+\end{frame}
+
+% ───────────────────────────────────────────── Sanjana: results (4:15)
 \begin{frame}{Results on held-out sequences}
   \centering\scriptsize
   \input{../report/table_ablation}
-  \vspace{0.6em}
+  \vspace{0.5em}
 
   \small
-  IDF1 \IDFOneMid{} $\to$ \textbf{\IDFOneFinal}. Median person \CovMid{} $\to$
-  \textbf{\CovFinal}. People held $\ge 90\%$: \OverNinetyMid{} $\to$
-  \textbf{\OverNinetyFinal}.
+  IDF1 \IDFOneMid{} $\to$ \textbf{\IDFOneFinal}. \quad MOTA \MOTAMid{} $\to$
+  \textbf{\MOTAFinal}. \quad People held $\ge 90\%$: \OverNinetyMid{} $\to$
+  \textbf{\OverNinetyFinal} of \PeopleLong.
 \end{frame}
 
 \begin{frame}{Every person, not just the best one}
   \centering
-  \slidefigure[0.9\linewidth]{final_coverage.png}\\[0.2em]
-  \small Each bar is one held-out person on screen 100+ frames: share of their
-  frames covered by one ID. Midterm system in grey, final in blue.
+  \slidefigure[0.86\linewidth]{final_coverage.png}\\[0.2em]
+  \small Each column is one held-out person on screen 100+ frames: share of
+  their frames held by one ID. Best on each sequence: \BestFramesTwo,
+  \BestFramesNine, \BestFramesEleven{} frames.
 \end{frame}
 
-\begin{frame}{The video: MOT16-\TestSeq, target ID \TargetID}
+\begin{frame}{The video: MOT16-\TestSeq{} (test), target ID \TargetID}
   \begin{columns}[T,onlytextwidth]
     \column{0.58\textwidth}
       \slidefigure{final_target_strip.png}
     \column{0.38\textwidth}\small
-      \textbf{Chosen by a rule fixed in advance:} longest final track that
-      passes through an occlusion; checked by eye.
+      \textbf{Rule fixed in advance:} longest final track that passes through
+      an occlusion, accepted only if every frame passes inspection.
       \vspace{0.3em}
 
-      \textbf{\TargetFrames} frames, frame \TargetFirst{} to \TargetLast,
-      \textbf{one ID}. \TargetInterp{} boxes interpolated (dashed).
+      \textbf{\TargetFrames{} of \VideoFrames{} frames, one ID.}\\
+      Two occlusions, \TargetStitches{} stitches.\\
+      \TargetInterp{} boxes interpolated (dashed).
       \vspace{0.3em}
 
-      Every frame inspected on contact sheets.
+      All \TargetFrames{} crops checked by eye on contact sheets.
   \end{columns}
 \end{frame}
 
@@ -292,40 +320,44 @@
 
 \begin{frame}{Self-evaluation}
   \begin{columns}[T,onlytextwidth]
-    \column{0.48\textwidth}\small
-      \textbf{Speed} (A100)
+    \column{0.47\textwidth}\small
+      \textbf{Speed} (\GPUName, 1080p)
       \begin{itemize}
-        \item Detection: \SecPerFrameFine\,s/frame.
-        \item Tracker + offline stage: \TrackerMsPerFrame\,ms/frame on CPU.
-        \item Laptop CPU detection: \CPUSecPerFrame\,s/frame. Offline, not real-time, by design.
+        \item Detection \DetectMsPerFrame\,ms, Re-ID \EmbedMsPerFrame\,ms,
+              tracker \TrackerMsPerFrame\,ms per frame.
+        \item \PipelineFPS{} FPS end to end; laptop CPU \CPUSecPerFrame\,s/frame.
+        \item Offline by design.
       \end{itemize}
       \textbf{Strengths}
       \begin{itemize}
-        \item The target is held for its whole visit with one ID.
-        \item Every number measured on sequences we never trained on.
+        \item Target held for the whole test sequence with one ID.
+        \item Re-ID now matters: IDF1 \IDFOneNoReID{} without it.
       \end{itemize}
-    \column{0.48\textwidth}\small
+    \column{0.49\textwidth}\small
       \textbf{Limitations}
       \begin{itemize}
-        \item MOTA is \emph{lower} than the midterm (\MOTAMid{} $\to$ \MOTAFinal):
-              interpolation adds boxes that are sometimes wrong. We optimised
-              identity, which the rubric asks for, and say so.
-        \item Detection recall still caps crowded scenes.
-        \item One test target verified by eye, not by ground truth.
+        \item \textbf{Merges remain}: stitches are \LinkPrecision{} correct
+              (\LinksWrong{} of \LinksKnown{} wrong); \ImpureFinal{} tracks shared.
+        \item Re-ID is weak: rank-1 \RankOneResFinal.
+        \item Recall caps crowds: \RecallFinalTwo{} on MOT16-02.
+        \item Parameters tuned on the sequences we report.
+        \item Test target verified by eye, not ground truth.
       \end{itemize}
   \end{columns}
 \end{frame}
 
 \begin{frame}{Summary}
   \begin{itemize}
-    \item Faster R-CNN (fine-tuned heads) + Siamese ResNet-18 + Kalman/Hungarian +
-          offline stitching and interpolation.
-    \item Target on MOT16-\TestSeq{} held with one ID for every frame it appears in.
-    \item Three things we got wrong and fixed: an eager online re-acquisition,
-          a Re-ID metric fooled by duplicates, and a network that learned
+    \item Faster R-CNN (fine-tuned heads) + Siamese ResNet-18 + Kalman/Hungarian
+          with tight gates + offline stitching and interpolation.
+    \item Target on MOT16-\TestSeq{} held with one ID in all \TargetFrames{} frames.
+    \item Held-out IDF1 \IDFOneMid{} $\to$ \IDFOneFinal; some people at the
+          rubric's A level, most at B.
+    \item What moved us: measuring the right failure. A rising metric hid
+          merged identities, and a rising accuracy hid a network that learned
           backgrounds.
   \end{itemize}
-  \vspace{1em}
+  \vspace{0.8em}
   \centering
   {\large Questions?}\\[0.3em]
   {\scriptsize Code: github.com/ben-blake/cs5567-project}

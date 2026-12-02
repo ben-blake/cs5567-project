@@ -26,10 +26,10 @@ Head fine-tuning took the training loss from \DetLossFirst{} to \DetLossLast{}
 over \DetEpochs{} epochs. On the held-out sequences at our operating threshold
 of 0.7, mean precision rose from \PrecisionCoco{} to \PrecisionFine{} while
 recall moved only from \RecallCoco{} to \RecallFine{}
-(Figure~\ref{fig:detection}). Fine-tuning mostly taught the detector what
-\emph{not} to box (MOT16 does not score reflections, mannequins or seated
-people); it did not find many more of the small, occluded pedestrians,
-which a frozen COCO backbone barely represents. Recall therefore remains the
+(Figure~\ref{fig:detection}). Fine-tuning made the detector more precise at
+almost the same recall; it did not find many more of the small, occluded
+pedestrians, which is what we had hoped for and which a frozen backbone may
+simply not represent. Recall therefore remains the
 ceiling on crowded scenes: on MOT16-02 the final system still reaches only
 \RecallFinalTwo{}. Swapping the COCO detector back into the final system lowers MOTA from
 \MOTAFinal{} to \MOTACocoDet{} and IDF1 from \IDFOneFinal{} to
@@ -129,9 +129,10 @@ the final system (blue), joined by a grey line.}
 
 \begin{table}[t]
 \centering\small
-\caption{Final system per held-out sequence. ``Best person'': frames held by
+\caption{Final system per held-out MOT16 sequence. ``Best'': frames held by
 one ID / frames on screen, for the best-covered person seen 100+ frames.}
 \label{tab:sequences}
+\setlength{\tabcolsep}{4.5pt}
 \input{table_sequences}
 \end{table}
 
