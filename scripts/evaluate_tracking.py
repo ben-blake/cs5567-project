@@ -7,6 +7,10 @@ Reads cached detections (``scripts/cache_detections.py``), embeds them once
 per Re-ID model, then runs each configuration in ``CONFIGS`` -- a ladder
 from the midterm tracker to the final one, one change per rung -- and writes
 every number to ``outputs/eval/<detector>_<reid>.json``.
+
+``--flip`` embeds each crop together with its mirror image (test-time
+augmentation, see ``embed_crops``). Those embeddings are cached, and the
+results written, under names ending in ``_flip``, so the two never mix.
 """
 
 from __future__ import annotations
@@ -25,7 +29,7 @@ from mot.config import PATHS, get_device  # noqa: E402
 from mot.data.mot16 import resolve_sequence  # noqa: E402
 from mot.detect.cache import SequenceDetections  # noqa: E402
 from mot.eval.benchmark import detection_quality, evaluate, link_precision  # noqa: E402
-from mot.experiment import FINAL_OFFLINE, embed_detections, run_tracker  # noqa: E402
+from mot.experiment import FINAL_OFFLINE, embed_detections, run_name, run_tracker  # noqa: E402
 from mot.reid.siamese import load_checkpoint  # noqa: E402
 from mot.splits import VALIDATION  # noqa: E402
 from mot.track.tracker import FINAL_CONFIG  # noqa: E402
@@ -73,14 +77,16 @@ def main() -> None:
     parser.add_argument("--sequences", nargs="+", default=list(VALIDATION))
     parser.add_argument("--configs", nargs="*", default=None, help="subset of CONFIGS")
     parser.add_argument("--out", type=Path, default=None)
+    parser.add_argument("--flip", action="store_true",
+                        help="embed each crop and its mirror image (test-time augmentation)")
     args = parser.parse_args()
 
     device = get_device()
     reid = load_checkpoint(args.reid_checkpoint).eval().to(device)
     reid_name = args.reid_checkpoint.stem
     names = args.configs or list(CONFIGS)
-    results: dict = {"detector": args.detector, "reid": reid_name, "device": str(device),
-                     "sequences": {}}
+    results: dict = {"detector": args.detector, "reid": reid_name, "flip": args.flip,
+                     "device": str(device), "sequences": {}}
 
     for seq_name in args.sequences:
         sequence = resolve_sequence(seq_name)
@@ -88,13 +94,14 @@ def main() -> None:
             PATHS.outputs / "detections" / args.detector / f"{sequence.name}.npz")
         frames = list(range(1, sequence.info.seq_length + 1))
 
-        emb_path = PATHS.outputs / "embeddings" / f"{args.detector}_{reid_name}" / f"{seq_name}.npy"
+        emb_path = (PATHS.outputs / "embeddings" / run_name(args.detector, reid_name, args.flip)
+                    / f"{seq_name}.npy")
         started = time.perf_counter()
         if emb_path.is_file():
             embeddings = np.load(emb_path)
         else:
             embeddings = embed_detections(reid, sequence, detections, min_score=0.3,
-                                          device=device, progress=False)
+                                          device=device, progress=False, flip=args.flip)
             emb_path.parent.mkdir(parents=True, exist_ok=True)
             np.save(emb_path, embeddings)
         embed_seconds = time.perf_counter() - started
@@ -134,7 +141,8 @@ def main() -> None:
                   f"links {c['link_check']}", flush=True)
         results["sequences"][seq_name] = entry
 
-    out = args.out or PATHS.outputs / "eval" / f"{args.detector}_{reid_name}.json"
+    stem = run_name(args.detector, reid_name, args.flip)
+    out = args.out or PATHS.outputs / "eval" / f"{stem}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(results, indent=2, default=float))
     print(f"wrote {out}")

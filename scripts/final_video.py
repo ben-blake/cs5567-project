@@ -15,6 +15,11 @@ Writes, under ``outputs/final/<sequence>/``:
 
 Interpolated boxes are drawn dashed and labelled, so an estimate is never
 presented as a detection.
+
+``--flip`` embeds each crop together with its mirror image (test-time
+augmentation, see ``embed_crops``). The embeddings are cached under a name
+ending in ``_flip`` and, unless ``--out`` is given, everything is written to
+``outputs/final/<sequence>_flip/`` so the shipped video is never overwritten.
 """
 
 from __future__ import annotations
@@ -32,7 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from mot.config import PATHS, get_device  # noqa: E402
 from mot.data.mot16 import resolve_sequence  # noqa: E402
 from mot.detect.cache import SequenceDetections  # noqa: E402
-from mot.experiment import embed_detections, run_final  # noqa: E402
+from mot.experiment import embed_detections, run_final, run_name  # noqa: E402
 from mot.reid.siamese import load_checkpoint  # noqa: E402
 from mot.viz.draw import _font  # noqa: E402
 
@@ -157,6 +162,8 @@ def main() -> None:
     parser.add_argument("--start", type=int, default=1, help="first frame of the video")
     parser.add_argument("--end", type=int, default=None, help="last frame of the video")
     parser.add_argument("--out", type=Path, default=None)
+    parser.add_argument("--flip", action="store_true",
+                        help="embed each crop and its mirror image (test-time augmentation)")
     args = parser.parse_args()
 
     sequence = resolve_sequence(args.sequence)
@@ -165,17 +172,20 @@ def main() -> None:
     frames = list(range(1, sequence.info.seq_length + 1))
     device = get_device()
     reid = load_checkpoint(args.reid_checkpoint).eval().to(device)
-    emb_path = (PATHS.outputs / "embeddings" / f"{args.detector}_{args.reid_checkpoint.stem}"
+    emb_path = (PATHS.outputs / "embeddings"
+                / run_name(args.detector, args.reid_checkpoint.stem, args.flip)
                 / f"{sequence.name}.npy")
     if emb_path.is_file():
         embeddings = np.load(emb_path)
     else:
-        embeddings = embed_detections(reid, sequence, detections, min_score=0.3, device=device)
+        embeddings = embed_detections(reid, sequence, detections, min_score=0.3, device=device,
+                                      flip=args.flip)
         emb_path.parent.mkdir(parents=True, exist_ok=True)
         np.save(emb_path, embeddings)
 
     run = run_final(detections, frames, embeddings)
-    out_dir = args.out or PATHS.outputs / "final" / sequence.name
+    out_dir = args.out or PATHS.outputs / "final" / (
+        sequence.name + ("_flip" if args.flip else ""))
     out_dir.mkdir(parents=True, exist_ok=True)
     with open(out_dir / "tracks.txt", "w") as handle:
         for row in run.rows:
