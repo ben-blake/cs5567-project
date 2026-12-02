@@ -83,7 +83,12 @@ def render_frame(image, rows, target, sequence_name, frame, total, scale):
         draw.rectangle([tx, ty, tx + tw + 10, ty + th + 8], fill=TARGET_COLOUR)
         draw.text((tx + 5, ty + 2), label, fill=(255, 255, 255), font=large)
 
-    status = "target visible" if target_row is not None else "target not in frame"
+    if target_row is None:
+        status = "target not in frame"
+    elif target_row.interpolated:
+        status = "occluded: box interpolated"
+    else:
+        status = "detected"
     caption = f"{sequence_name}  |  frame {frame}/{total}  |  target ID {target}  |  {status}"
     cb = draw.textbbox((0, 0), caption, font=large)
     draw.rectangle([0, 0, cb[2] - cb[0] + 24, cb[3] - cb[1] + 18], fill=(0, 0, 0))
