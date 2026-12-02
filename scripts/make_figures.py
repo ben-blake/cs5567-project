@@ -122,14 +122,27 @@ def target_strip(video: Path, csv: Path, out: Path) -> None:
     rows = [line.split(",") for line in csv.read_text().splitlines()[1:]]
     frames = [int(r[0]) for r in rows]
     interp = [int(r[6]) for r in rows]
-    if any(interp):
-        first = frames[interp.index(1)]
-        last = max(f for f, i in zip(frames, interp, strict=True) if i)
-        picks = [max(frames[0], first - 30), first + (last - first) // 2,
-                 min(frames[-1], last + 30), frames[-1]]
+    # Runs of interpolated frames, merging runs separated by a few detections.
+    spans: list[list[int]] = []
+    for frame, flag in zip(frames, interp, strict=True):
+        if not flag:
+            continue
+        if spans and frame - spans[-1][1] <= 4:
+            spans[-1][1] = frame
+        else:
+            spans.append([frame, frame])
+    spans = sorted(spans, key=lambda s: s[0] - s[1])[:2]      # the two longest
+    spans.sort()
+    if len(spans) >= 2:
+        (a0, a1), (b0, b1) = spans
+        picks = [max(frames[0], a0 - 20), (a0 + a1) // 2, (b0 + b1) // 2,
+                 min(frames[-1], b1 + 25)]
+    elif spans:
+        a0, a1 = spans[0]
+        picks = [max(frames[0], a0 - 20), (a0 + a1) // 2, min(frames[-1], a1 + 25), frames[-1]]
     else:
         picks = list(np.linspace(frames[0], frames[-1], 4).astype(int))
-    picks = sorted(set(picks))
+    picks = sorted(set(int(p) for p in picks))
 
     reader = imageio_ffmpeg.read_frames(str(video))
     meta = reader.__next__()
@@ -154,7 +167,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--results", type=Path, required=True)
-    parser.add_argument("--final", default="finetuned_reid_resnet18_hard_market")
+    parser.add_argument("--final", default="finetuned_reid_resnet18_hard_market_batch")
     parser.add_argument("--baseline", default="coco_reid_small")
     parser.add_argument("--video-json", type=Path, required=True)
     args = parser.parse_args()

@@ -60,9 +60,9 @@ ipython_config.py
 # MOT16, Market-1501 and any other corpora are downloaded, never committed.
 /data/
 /datasets/
-MOT16/
-MOT16*/
-Market-1501*/
+/MOT16/
+/MOT16*/
+/Market-1501*/
 *.tar
 *.tar.gz
 *.tgz

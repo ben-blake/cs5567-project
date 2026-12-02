@@ -21,10 +21,21 @@ LADDER = [
     "midterm (IoU only)",
     "midterm (IoU + Re-ID)",
     "+ Kalman motion",
-    "+ low-score pass",
+    "+ tight gates",
     "+ interpolation",
     "+ Re-ID stitching (final)",
 ]
+VARIANTS = ["final + low-score pass", "final without Re-ID"]
+LABELS = {
+    "midterm (IoU only)": "Midterm tracker, IoU only",
+    "midterm (IoU + Re-ID)": "Midterm tracker, IoU + Re-ID",
+    "+ Kalman motion": "\\quad + Kalman motion",
+    "+ tight gates": "\\quad + tight online gates",
+    "+ interpolation": "\\quad + interpolation, short tracks dropped",
+    "+ Re-ID stitching (final)": "\\quad + Re-ID stitching (final)",
+    "final + low-score pass": "Final + low-score pass",
+    "final without Re-ID": "Final without Re-ID",
+}
 
 
 def pct(x: float, digits: int = 1) -> str:
@@ -35,10 +46,17 @@ def macro(name: str, value) -> str:
     return f"\\newcommand{{\\{name}}}{{{value}}}"
 
 
+def best_long(config: dict) -> tuple[int, int]:
+    """(frames held, frames on screen) for the best-covered person seen 100+ frames."""
+    _, frames, coverage, *_ = max((p for p in config["per_person"] if p[1] >= 100),
+                                  key=lambda p: p[2])
+    return round(coverage * frames), frames
+
+
 def ladder_rows(evaluation: dict) -> list[dict]:
     """Per configuration: metrics pooled over the held-out sequences."""
     rows = []
-    for name in LADDER + ["final without Re-ID"]:
+    for name in LADDER + VARIANTS:
         per_seq = [s["configs"][name] for s in evaluation["sequences"].values()
                    if name in s["configs"]]
         if not per_seq:
@@ -58,6 +76,10 @@ def ladder_rows(evaluation: dict) -> list[dict]:
             "over90": int(sum(c >= 0.9 for c in coverage)),
             "people": len(coverage),
             "perfect": perfect,
+            "impure": int(sum(s["impure_tracks"] for s in per_seq)),
+            "long_tracks": int(sum(s["long_tracks"] for s in per_seq)),
+            "links": {k: int(sum(s["link_check"][k] for s in per_seq))
+                      for k in ("correct", "wrong", "unknown")},
             "per_seq": {k: s["configs"][name] for k, s in evaluation["sequences"].items()},
         })
     return rows
@@ -67,11 +89,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--results", type=Path, required=True, help="unzipped results folder")
-    parser.add_argument("--final", default="finetuned_reid_resnet18_hard_market",
+    parser.add_argument("--final", default="finetuned_reid_resnet18_hard_market_batch",
                         help="evaluation file stem used for the headline numbers")
     parser.add_argument("--baseline", default="coco_reid_small",
                         help="evaluation file stem reproducing the midterm system")
     parser.add_argument("--video", type=Path, required=True, help="target_<id>.json")
+    parser.add_argument("--cpu-seconds-per-frame", type=float, default=2.81,
+                        help="detector time on the development laptop CPU "
+                             "(scripts/cache_detections.py, MOT16-09, Intel i5-1038NG7)")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
 
@@ -113,14 +138,50 @@ def main() -> None:
     m(macro("FPFinal", f"{fin['fp']:,}"))
     m(macro("FNMid", f"{mid['fn']:,}"))
     m(macro("FNFinal", f"{fin['fn']:,}"))
+    m(macro("ImpureMid", f"{mid['impure']} of {mid['long_tracks']}"))
+    m(macro("ImpureFinal", f"{fin['impure']} of {fin['long_tracks']}"))
+    gates, interp = by["+ tight gates"], by["+ interpolation"]
+    m(macro("ImpureGates", f"{gates['impure']} of {gates['long_tracks']}"))
+    m(macro("ImpureInterp", f"{interp['impure']} of {interp['long_tracks']}"))
+    kalman = by["+ Kalman motion"]
+    m(macro("ImpureKalman", f"{kalman['impure']} of {kalman['long_tracks']}"))
+    m(macro("IDSWGates", str(gates["idsw"])))
+    m(macro("CovInterp", pct(interp["median"])))
+    m(macro("RecallFinalTwo", f"{fin['per_seq']['MOT16-02']['recall']:.2f}"))
+    m(macro("IDFOneInterp", f"{interp['idf1']:.3f}"))
+    m(macro("IDSWInterp", str(interp["idsw"])))
+    midtracker = by["midterm (IoU + Re-ID)"]
+    m(macro("IDFOneMidTracker", f"{midtracker['idf1']:.3f}"))
+    m(macro("MOTAMidTracker", f"{midtracker['mota']:.3f}"))
+    m(macro("ImpureMidTracker", f"{midtracker['impure']} of {midtracker['long_tracks']}"))
+    links = fin["links"]
+    known = links["correct"] + links["wrong"]
+    m(macro("LinksTotal", str(known + links["unknown"])))
+    m(macro("LinksKnown", str(known)))
+    m(macro("LinksCorrect", str(links["correct"])))
+    m(macro("LinksWrong", str(links["wrong"])))
+    m(macro("LinkPrecision", pct(links["correct"] / max(known, 1), 0)))
+    nore, lowpass = by["final without Re-ID"], by["final + low-score pass"]
+    m(macro("IDFOneNoReID", f"{nore['idf1']:.3f}"))
+    m(macro("MOTANoReID", f"{nore['mota']:.3f}"))
+    m(macro("IDFOneLowPass", f"{lowpass['idf1']:.3f}"))
+    m(macro("MOTALowPass", f"{lowpass['mota']:.3f}"))
+    for extra, tag in ((f"coco_{args.final.split('_', 1)[1]}", "CocoDet"),
+                       ("finetuned_reid_small", "SmallReID")):
+        path = ev / f"{extra}.json"
+        if path.is_file():
+            row = {r["name"]: r for r in ladder_rows(json.loads(path.read_text()))}[
+                "+ Re-ID stitching (final)"]
+            m(macro(f"IDFOne{tag}", f"{row['idf1']:.3f}"))
+            m(macro(f"MOTA{tag}", f"{row['mota']:.3f}"))
 
     # Best person on each held-out sequence, final system.
     for seq, entry in final["sequences"].items():
         key = seq.replace("MOT16-", "")
-        best = entry["configs"]["+ Re-ID stitching (final)"]["best"]
         tag = {"02": "Two", "09": "Nine", "11": "Eleven"}[key]
-        m(macro(f"Best{tag}", pct(best["covered_frames"] / best["gt_frames"])))
-        m(macro(f"BestFrames{tag}", f"{best['covered_frames']}/{best['gt_frames']}"))
+        covered, total = best_long(entry["configs"]["+ Re-ID stitching (final)"])
+        m(macro(f"Best{tag}", pct(covered / total)))
+        m(macro(f"BestFrames{tag}", f"{covered}/{total}"))
 
     # Detection.
     for name, data in (("Coco", base), ("Fine", final)):
@@ -143,13 +204,23 @@ def main() -> None:
                        ("reid_small_hard", "SmallHard"),
                        ("reid_resnet18 (untrained)", "ResUntrained"),
                        ("reid_resnet18", "ResNaive"), ("reid_resnet18_hard", "ResHard"),
-                       ("reid_resnet18_hard_market", "ResMarket")):
+                       ("reid_resnet18_hard_market", "ResMarket"),
+                       ("reid_resnet18_hard_batch", "ResBatch"),
+                       ("reid_resnet18_hard_market_batch", "ResFinal")):
         if key not in reid:
             continue
         r = reid[key]
         m(macro(f"RankOne{label}", f"{r['rank1']:.3f}"))
         m(macro(f"MAP{label}", f"{r['mAP']:.3f}"))
         m(macro(f"Pair{label}", f"{r['pair_accuracy']:.3f}"))
+    untrained = [v for k, v in reid.items() if k.endswith("(untrained)")]
+    m(macro("UntrainedRankOne", f"{min(u['rank1'] for u in untrained):.2f}--"
+                                f"{max(u['rank1'] for u in untrained):.2f}"))
+    m(macro("UntrainedMAP", f"{min(u['mAP'] for u in untrained):.2f}--"
+                            f"{max(u['mAP'] for u in untrained):.2f}"))
+    # The first, flawed protocol: near-duplicate crops counted as matches.
+    first_run = json.loads((ckpt / "reid_small.json").read_text())["before"]
+    m(macro("RankOneDuplicates", f"{first_run['rank1']:.2f}"))
     m(macro("ReIDSmallParams", f"{reid['reid_small']['parameters'] / 1e6:.1f}\\,M"))
     m(macro("ReIDResParams", f"{reid['reid_resnet18']['parameters'] / 1e6:.1f}\\,M"))
     m(macro("ReIDQueries", f"{reid['reid_small']['queries']:,}"))
@@ -163,46 +234,65 @@ def main() -> None:
     m(macro("TargetFirst", str(video["target_first_frame"])))
     m(macro("TargetLast", str(video["target_last_frame"])))
     m(macro("TargetStitches", str(len(video["stitches_into_target"]))))
+    gaps = [str(link["gap"]) for link in video["stitches_into_target"]]
+    m(macro("TargetGaps", " and ".join([", ".join(gaps[:-1]), gaps[-1]] if len(gaps) > 1
+                                       else gaps)))
+    # Runs of interpolated frames, merging runs separated by up to 3 detections.
+    target_rows = [line.split(",") for line in
+                   args.video.with_suffix(".csv").read_text().splitlines()[1:]]
+    interpolated = [int(r[0]) for r in target_rows if r[6] == "1"]
+    spans: list[list[int]] = []
+    for frame in interpolated:
+        if spans and frame - spans[-1][1] <= 4:
+            spans[-1][1] = frame
+        else:
+            spans.append([frame, frame])
+    text = [f"{a}--{b}" for a, b in spans]
+    m(macro("TargetInterpSpans", ", ".join(text[:-1]) + " and " + text[-1]
+            if len(text) > 1 else "".join(text)))
     m(macro("VideoFrames", str(video["video_frames"])))
     m(macro("VideoSeconds", f"{video['video_frames'] / video['fps']:.1f}"))
 
-    # Speed.
-    tracker_s = [c["tracker_seconds"] / s["frames"] for s in final["sequences"].values()
-                 for n, c in s["configs"].items() if n == "+ Re-ID stitching (final)"]
-    m(macro("TrackerMsPerFrame", f"{1000 * np.mean(tracker_s):.1f}"))
+    # Speed: one clean run of scripts/benchmark_speed.py.
+    speed = json.loads((ev / "speed_cuda.json").read_text())
+    m(macro("DetectMsPerFrame", f"{1000 * speed['detect_seconds_per_frame']:.0f}"))
+    m(macro("EmbedMsPerFrame", f"{1000 * speed['embed_seconds_per_frame']:.0f}"))
+    m(macro("TrackerMsPerFrame", f"{1000 * speed['track_seconds_per_frame']:.1f}"))
+    m(macro("PipelineFPS", f"{speed['frames_per_second']:.1f}"))
+    m(macro("GPUName", speed["gpu"].replace("NVIDIA ", "").replace("-SXM4-80GB", " (80\\,GB)")))
+    m(macro("TorchVersion", speed["torch"].split("+")[0]))
+    m(macro("SpeedSequence", speed["sequence"]))
+    m(macro("CPUSecPerFrame", f"{args.cpu_seconds_per_frame:.1f}"))
 
     # Ablation table.
-    table = ["\\begin{tabular}{@{}lrrrrr@{}}", "\\toprule",
-             "Configuration & MOTA & IDF1 & IDSW & Median cov. & $\\ge$90\\% \\\\", "\\midrule"]
-    table.append(f"Midterm system (COCO det., naive Re-ID) & {mid['mota']:.3f} & "
-                 f"{mid['idf1']:.3f} & {mid['idsw']} & {pct(mid['median'])} & "
-                 f"{mid['over90']}/{mid['people']} \\\\")
-    table.append("\\midrule")
+    def row(label: str, r: dict, bold: bool = False) -> str:
+        f = (lambda v: f"\\textbf{{{v}}}") if bold else (lambda v: v)
+        cells = [label, f"{r['mota']:.3f}", f"{r['idf1']:.3f}", str(r["idsw"]),
+                 pct(r["median"]), f"{r['over90']}/{r['people']}",
+                 f"{r['impure']}/{r['long_tracks']}"]
+        return " & ".join(f(c) for c in cells) + " \\\\"
+
+    table = ["\\begin{tabular}{@{}lrrrrrr@{}}", "\\toprule",
+             "Configuration & MOTA & IDF1 & IDSW & Median cov. & $\\ge$90\\% & Shared \\\\",
+             "\\midrule",
+             row("Midterm system (COCO detector, random-pair Re-ID)", mid), "\\midrule"]
     for r in rows:
-        if r["name"] == "final without Re-ID":
-            continue
-        label = r["name"].replace("+ ", "\\quad + ").replace("midterm", "Midterm tracker")
-        bold = r["name"].startswith("+ Re-ID stitching")
-        f = (lambda s: f"\\textbf{{{s}}}") if bold else (lambda s: s)
-        share = f"{r['over90']}/{r['people']}"
-        table.append(f"{f(label)} & {f(format(r['mota'], '.3f'))} & "
-                     f"{f(format(r['idf1'], '.3f'))} & {f(r['idsw'])} & "
-                     f"{f(pct(r['median']))} & {f(share)} \\\\")
-    nr = by["final without Re-ID"]
+        if r["name"] in LADDER:
+            table.append(row(LABELS[r["name"]], r, bold=r["name"].endswith("(final)")))
     table.append("\\midrule")
-    table.append(f"Final without Re-ID & {nr['mota']:.3f} & {nr['idf1']:.3f} & {nr['idsw']} & "
-                 f"{pct(nr['median'])} & {nr['over90']}/{nr['people']} \\\\")
+    table += [row(LABELS[name], by[name]) for name in VARIANTS]
     table += ["\\bottomrule", "\\end{tabular}"]
     (args.out.parent / "table_ablation.tex").write_text("\n".join(table) + "\n")
 
     # Per-sequence table for the final system.
     seq_t = ["\\begin{tabular}{@{}lrrrrrr@{}}", "\\toprule",
-             "Sequence & MOTA & MOTP & IDF1 & Recall & Prec. & Best person \\\\", "\\midrule"]
+             "Sequence & MOTA & MOTP & IDF1 & Rec. & Prec. & Best \\\\", "\\midrule"]
     for seq, c in fin["per_seq"].items():
-        b = c["best"]
-        seq_t.append(f"{seq} & {c['mota']:.3f} & {c['motp']:.3f} & {c['idf1']:.3f} & "
+        covered, total = best_long(c)
+        seq_t.append(f"{seq.replace('MOT16-', '')} & {c['mota']:.3f} & {c['motp']:.3f} & "
+                     f"{c['idf1']:.3f} & "
                      f"{c['recall']:.3f} & {c['precision']:.3f} & "
-                     f"{b['covered_frames']}/{b['gt_frames']} \\\\")
+                     f"{covered}/{total} \\\\")
     seq_t += ["\\bottomrule", "\\end{tabular}"]
     (args.out.parent / "table_sequences.tex").write_text("\n".join(seq_t) + "\n")
 
@@ -210,11 +300,13 @@ def main() -> None:
     reid_rows = [
         ("Small CNN, untrained", "reid_small (untrained)"),
         ("Small CNN, random pairs", "reid_small"),
-        ("Small CNN, hard pairs", "reid_small_hard"),
+        ("Small CNN, same-scene pairs", "reid_small_hard"),
         ("ResNet-18, untrained head", "reid_resnet18 (untrained)"),
         ("ResNet-18, random pairs", "reid_resnet18"),
-        ("ResNet-18, hard pairs", "reid_resnet18_hard"),
-        ("ResNet-18, hard + Market-1501", "reid_resnet18_hard_market"),
+        ("ResNet-18, same-scene pairs", "reid_resnet18_hard"),
+        ("\\quad + Market-1501", "reid_resnet18_hard_market"),
+        ("ResNet-18, all-pairs batches", "reid_resnet18_hard_batch"),
+        ("\\quad + Market-1501 (final)", "reid_resnet18_hard_market_batch"),
     ]
     for name, compact in (("table_reid.tex", False), ("table_reid_slides.tex", True)):
         t = ["\\begin{tabular}{@{}lrrr@{}}", "\\toprule",
@@ -228,11 +320,13 @@ def main() -> None:
         (args.out.parent / name).write_text("\n".join(t) + "\n")
 
     if tune:
-        best = tune["summary"][0]
+        best = tune["chosen"]
         m(macro("TuneConfigs", str(len(tune["summary"]))))
-        m(macro("TuneLow", f"{best['low_score_threshold']:.1f}"))
-        m(macro("TuneGap", str(best["max_interpolation_gap"])))
-        m(macro("TuneMinLen", str(best["min_length"])))
+        m(macro("TuneNearBest", str(tune["near_best"])))
+        m(macro("TuneBestIDF", f"{tune['summary'][0]['idf1']:.3f}"))
+        m(macro("TuneIoU", f"{best['iou_threshold']:.1f}"))
+        m(macro("TuneAge", str(best["max_age"])))
+        m(macro("TuneGate", f"{best['online_appearance_gate']:.1f}"))
         m(macro("StitchApp", f"{best['stitch_distance']:.2f}"))
 
     args.out.write_text("\n".join(out) + "\n")

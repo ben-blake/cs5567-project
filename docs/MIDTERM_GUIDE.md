@@ -187,7 +187,7 @@ tracking cell has `MAX_FRAMES = 600`.
 
 You do not need LaTeX installed. Every push builds the deck:
 
-**Actions tab → latest "Slides" run → Artifacts → `midterm-slides`.**
+**Actions tab → latest "Slides and report" run → Artifacts → `slides-and-report`.**
 
 ---
 

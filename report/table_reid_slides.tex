@@ -1,0 +1,14 @@
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Branch, training & Pair acc. & Rank-1 & mAP \\
+\midrule
+Small CNN, random pairs & 0.830 & 0.296 & 0.220 \\
+Small CNN, same-scene pairs & 0.856 & 0.317 & 0.244 \\
+ResNet-18, untrained head & 0.600 & 0.377 & 0.202 \\
+ResNet-18, random pairs & 0.713 & 0.161 & 0.080 \\
+ResNet-18, same-scene pairs & 0.779 & 0.199 & 0.130 \\
+\quad + Market-1501 & 0.852 & 0.335 & 0.211 \\
+ResNet-18, all-pairs batches & 0.757 & 0.254 & 0.169 \\
+\quad + Market-1501 (final) & 0.828 & 0.424 & 0.326 \\
+\bottomrule
+\end{tabular}

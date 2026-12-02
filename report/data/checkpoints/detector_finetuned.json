@@ -1,0 +1,51 @@
+{
+  "sequences": [
+    "MOT16-04",
+    "MOT16-05",
+    "MOT16-10",
+    "MOT16-13"
+  ],
+  "frames": 3291,
+  "epochs": 4,
+  "batch_size": 4,
+  "lr": 0.005,
+  "parameters": {
+    "total": 41299161,
+    "trainable": 14499865,
+    "frozen": 26799296
+  },
+  "history": [
+    {
+      "loss_classifier": 0.15842361817926276,
+      "loss_box_reg": 0.3289560215549944,
+      "loss_objectness": 0.040591871251611275,
+      "loss_rpn_box_reg": 0.044823547216406134,
+      "total": 0.5727950575357509,
+      "epoch": 1
+    },
+    {
+      "loss_classifier": 0.14164689644030493,
+      "loss_box_reg": 0.3017612514453844,
+      "loss_objectness": 0.023529150338225602,
+      "loss_rpn_box_reg": 0.036961405756425016,
+      "total": 0.5038987033313563,
+      "epoch": 2
+    },
+    {
+      "loss_classifier": 0.1326208862035851,
+      "loss_box_reg": 0.2857205271177709,
+      "loss_objectness": 0.020493496544342283,
+      "loss_rpn_box_reg": 0.03410295387537627,
+      "total": 0.4729378643657283,
+      "epoch": 3
+    },
+    {
+      "loss_classifier": 0.12756436037064903,
+      "loss_box_reg": 0.27354662853631473,
+      "loss_objectness": 0.019341077613683907,
+      "loss_rpn_box_reg": 0.032165946235217124,
+      "total": 0.45261801221608244,
+      "epoch": 4
+    }
+  ]
+}

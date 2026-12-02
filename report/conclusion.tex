@@ -1,0 +1,15 @@
+We set out to hold one pedestrian with one ID through a MOT16 test sequence
+and did so for all \TargetFrames{} frames of MOT16-\TestSeq{}, through two
+occlusions. On held-out data the final system improves on our midterm system
+in every measure we report (IDF1 \IDFOneMid{} to \IDFOneFinal{}, MOTA
+\MOTAMid{} to \MOTAFinal{}), and the conclusion we drew at the midterm, that
+re-identification contributes nothing, no longer holds. What we would stress
+is how we got there: the improvements that mattered came from measuring the
+right failure. A rising IDF1 concealed merged identities until we looked at
+the video and built metrics for them, and a rising pair accuracy concealed a
+Re-ID network that had learned backgrounds. The remaining weaknesses are
+stated above; the first we would address is the embedding.
+
+\paragraph{Team.} Module ownership, as in the repository README: Ben Blake,
+detection and tracking; Geethika Padamati, data pipeline; Tina Nguyen,
+re-identification; Sanjana Aileni, evaluation and visualisation.

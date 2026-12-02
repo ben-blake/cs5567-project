@@ -1,0 +1,17 @@
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Configuration & MOTA & IDF1 & IDSW & Median cov. & $\ge$90\% & Shared \\
+\midrule
+Midterm system (COCO detector, random-pair Re-ID) & 0.440 & 0.460 & 243 & 36.1\% & 7/94 & 31/128 \\
+\midrule
+Midterm tracker, IoU only & 0.515 & 0.469 & 322 & 34.8\% & 7/94 & 48/136 \\
+Midterm tracker, IoU + Re-ID & 0.515 & 0.484 & 312 & 37.5\% & 9/94 & 40/133 \\
+\quad + Kalman motion & 0.517 & 0.487 & 303 & 37.9\% & 8/94 & 33/137 \\
+\quad + tight online gates & 0.519 & 0.493 & 327 & 35.3\% & 7/94 & 9/143 \\
+\quad + interpolation, short tracks dropped & 0.529 & 0.507 & 125 & 35.5\% & 7/94 & 7/153 \\
+\textbf{\quad + Re-ID stitching (final)} & \textbf{0.548} & \textbf{0.627} & \textbf{129} & \textbf{49.7\%} & \textbf{20/94} & \textbf{23/130} \\
+\midrule
+Final + low-score pass & 0.508 & 0.621 & 169 & 48.5\% & 19/94 & 22/133 \\
+Final without Re-ID & 0.533 & 0.505 & 130 & 37.3\% & 8/94 & 13/151 \\
+\bottomrule
+\end{tabular}

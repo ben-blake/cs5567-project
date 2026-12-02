@@ -1,0 +1,40 @@
+{
+  "sequence": "MOT16-08",
+  "target": 3,
+  "video": "target_3.mp4",
+  "video_frames": 625,
+  "fps": 30,
+  "resolution": [
+    1280,
+    720
+  ],
+  "target_first_frame": 1,
+  "target_last_frame": 625,
+  "target_boxes_in_video": 625,
+  "target_interpolated_in_video": 36,
+  "target_frames_without_box_inside_span": 0,
+  "stitches_total": 237,
+  "stitches_into_target": [
+    {
+      "earlier": 3,
+      "later": 88,
+      "gap": 8,
+      "appearance_distance": 0.036632537841796875,
+      "position_error": 0.0718806171643952
+    },
+    {
+      "earlier": 88,
+      "later": 592,
+      "gap": 22,
+      "appearance_distance": 0.029405295848846436,
+      "position_error": 0.19058253957056648
+    }
+  ],
+  "sheets": [
+    "target_3_sheet_01.jpg",
+    "target_3_sheet_02.jpg",
+    "target_3_sheet_03.jpg",
+    "target_3_sheet_04.jpg",
+    "target_3_sheet_05.jpg"
+  ]
+}

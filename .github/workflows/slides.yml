@@ -1,31 +1,42 @@
-name: Slides
+name: Slides and report
 
 on:
   push:
     branches: [main]
-    paths: ["slides/**", ".github/workflows/slides.yml"]
+    paths: ["slides/**", "report/**", ".github/workflows/slides.yml"]
   pull_request:
-    paths: ["slides/**", ".github/workflows/slides.yml"]
+    paths: ["slides/**", "report/**", ".github/workflows/slides.yml"]
 
 jobs:
   build:
-    name: Build midterm deck
+    name: Build decks and report
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Compile LaTeX
+      - name: Compile decks
         uses: xu-cheng/latex-action@v3
         with:
-          root_file: midterm.tex
+          root_file: |
+            midterm.tex
+            final.tex
           working_directory: slides
           latexmk_use_xelatex: true
           # metropolis needs fonts; the full scheme avoids chasing packages.
           extra_system_packages: "inkscape"
 
-      - name: Upload PDF
+      - name: Compile report
+        uses: xu-cheng/latex-action@v3
+        with:
+          root_file: report.tex
+          working_directory: report
+
+      - name: Upload PDFs
         uses: actions/upload-artifact@v4
         with:
-          name: midterm-slides
-          path: slides/midterm.pdf
+          name: slides-and-report
+          path: |
+            slides/midterm.pdf
+            slides/final.pdf
+            report/report.pdf
           if-no-files-found: error
