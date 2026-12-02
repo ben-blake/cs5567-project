@@ -298,7 +298,9 @@
   \small
   IDF1 \IDFOneMid{} $\to$ \textbf{\IDFOneFinal}. \quad MOTA \MOTAMid{} $\to$
   \textbf{\MOTAFinal}. \quad People held $\ge 90\%$: \OverNinetyMid{} $\to$
-  \textbf{\OverNinetyFinal} of \PeopleLong.
+  \textbf{\OverNinetyFinal} of \PeopleLong.\\[0.2em]
+  {\scriptsize Tuned on two sequences, scored on the third (cross-validated):
+  IDF1 \CVIDFOne, MOTA \CVMOTA.}
 \end{frame}
 
 \begin{frame}{Every person, not just the best one}
@@ -323,7 +325,9 @@
       \TargetInterp{} boxes interpolated (dashed).
       \vspace{0.3em}
 
-      All \TargetFrames{} crops checked by eye on contact sheets.
+      All \TargetFrames{} crops checked by eye.\\
+      {\scriptsize On held-out data, \InterpHit{} of dashed boxes are on the
+      hidden person (\InterpHitNine{} on the most similar scene).}
   \end{columns}
 \end{frame}
 
@@ -350,11 +354,12 @@
     \column{0.49\textwidth}\small
       \textbf{Limitations}
       \begin{itemize}
-        \item \textbf{Merges remain}: stitches are \LinkPrecision{} correct
-              (\LinksWrong{} of \LinksKnown{} wrong); \ImpureFinal{} tracks shared.
+        \item \textbf{Merges remain}: stitches are \LinkPrecision{} correct.
+              A margin raises that to \MarginPrecision, but IDF1 falls to \MarginIDF.
         \item Re-ID is weak: rank-1 \RankOneResFinal.
         \item Recall caps crowds: \RecallFinalTwo{} on MOT16-02.
-        \item Parameters tuned on the sequences we report.
+        \item Tuned on the sequences we report: cross-validated IDF1 \CVIDFOne.
+        \item Flip augmentation: better retrieval, worse tracking. Off.
         \item Test target verified by eye, not ground truth.
       \end{itemize}
   \end{columns}

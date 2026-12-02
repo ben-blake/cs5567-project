@@ -58,13 +58,16 @@ took whatever detection it landed on. Requiring an overlap of \TuneIoU{}
 with the prediction, an appearance distance of at most \TuneGate{}, and
 dropping lost tracks after \TuneAge{} frames cut this to \ImpureGates{}.
 
-\paragraph{5. A published improvement that did not transfer.}
+\paragraph{5. Published improvements that did not transfer.}
 ByteTrack's low-score second pass~\cite{zhang2022bytetrack} is designed to
 keep partly occluded people. With our detector it lowered MOTA from
 \MOTAFinal{} to \MOTALowPass{} and IDF1 from \IDFOneFinal{} to
 \IDFOneLowPass{}: the extra boxes added more false positives and identity
-switches than the occluded people they recovered. We kept the implementation
-and its tests, and disabled it.
+switches than the occluded people they recovered. Flip test-time
+augmentation, standard in re-identification, improved retrieval but lowered
+tracking IDF1 (Section~4.3). We kept both implementations and their tests,
+and disabled them, by a rule fixed before the results were in: adopt only if
+cross-validated IDF1 does not fall.
 
 \paragraph{6. Parallel data loading silently duplicated training pairs.}
 The Re-ID pair sampler used one seeded random generator, which PyTorch

@@ -16,9 +16,13 @@ stitching threshold and the low-score pass) were chosen by a grid search over
 the best mean IDF1 (\TuneBestIDF{}); among those we took the one with the
 fewest shared tracks. \emph{The search used the same held-out sequences we
 report on}, so the final row of Table~\ref{tab:ablation} is optimistic by
-whatever the search over-fitted; with 94 long-visible people and gains of
-more than 0.1 IDF1 we believe the ordering is safe, but the exact values would be
-somewhat lower on new footage. No parameter was fitted on the test sequence.
+whatever the search over-fitted. We measured by how much: choosing with the
+same rule on two of the three sequences and scoring on the third
+(leave-one-sequence-out) gives mean IDF1 \CVIDFOne{} and MOTA \CVMOTA{},
+against \IDFOneFinal{} and \MOTAFinal{} in-sample, with \CVShared{} long
+tracks shared. The cross-validated figures are the fairer estimate for new
+footage, and they remain well above the midterm system's \IDFOneMid{} and
+\MOTAMid{}. No parameter was fitted on the test sequence.
 It did influence the design, though: inspecting an earlier version of the
 test video is what revealed identity merges (Section~\ref{sec:challenges},
 item 4), which led to the shared-track measure and to the tie-break above.
@@ -59,8 +63,12 @@ batches and Market-1501 clearly beats the untrained networks, and mainly in
 mAP (\MAPResFinal{} against \UntrainedMAP{}); its rank-1 of
 \RankOneResFinal{} is only modestly above theirs (\UntrainedRankOne{},
 varying with the random head). For more than half of the queries the nearest
-other crop is a different person. The embedding is useful as a veto and as
-one of several gates, not as a decision-maker; with the small random-pair
+other crop is a different person. Flip test-time augmentation, averaging
+each crop's embedding with that of its mirror image, raises rank-1 to
+\RankOneFlip{} and mAP to \MAPFlip{} but lowers tracking IDF1 to \FlipIDF{}
+at the shipped settings (\FlipBestIDF{} at best over the stitching grid), so
+it is off. The embedding is useful as a veto and as one of several gates, not
+as a decision-maker; with the small random-pair
 network in its place the final tracker reaches IDF1 \IDFOneSmallReID{}
 instead of \IDFOneFinal{}.
 
@@ -101,6 +109,20 @@ crowded MOT16-02. We consider this the system's main weakness: stitching is
 worth its errors on average, but any individual long track may contain a
 wrong link, which is why we verify the video's target by eye rather than
 trusting the metric.
+
+We tested two standard safeguards against wrong links, with the online
+settings fixed (\StitchConfigs{} configurations). An \emph{ambiguity margin}
+refuses a link when another candidate is within 0.02 cosine distance of it.
+This raises link precision from \LinkPrecision{} to \MarginPrecision{} (wrong
+links \LinksWrong{} $\to$ \MarginLinksWrong{}), cuts shared tracks to
+\MarginShared{} and raises MOTA to \MarginMOTA{}, but lowers IDF1 to
+\MarginIDF{}, because it refuses many correct links too; a 0.1 margin reaches
+\WideMarginPrecision{} precision at IDF1 \WideMarginIDF{}. Optimal (Hungarian)
+instead of greedy assignment changes little (IDF1 \HungarianIDF{}). Chosen by
+our rule on two sequences, the safeguards scored IDF1 \StitchCVIDF{} on the
+third, below the \IDFOneFinal{} of keeping the shipped settings, so they ship
+disabled. The trade-off is real, though: where one merged identity is worse
+than several broken ones, a margin is the better choice.
 
 Figure~\ref{fig:coverage} shows the gain is broad rather than confined to a
 few people, and Table~\ref{tab:sequences} breaks the final system down by
@@ -161,8 +183,22 @@ one. Passers-by hide them twice; the online tracker breaks the track both
 times and the offline stage rejoins it with \TargetStitches{} links (gaps of
 \TargetGaps{} frames). \TargetInterp{} of the \TargetFrames{} boxes are
 interpolated rather than detected (frames \TargetInterpSpans{}); they are
-drawn dashed and labelled in the video (Figure~\ref{fig:strip}). There is no ground truth for this sequence, so
-this claim rests on our inspection, not on a metric.
+drawn dashed and labelled in the video (Figure~\ref{fig:strip}). We supply
+the video twice, from the same run: the target alone, which is the
+deliverable, and with every other track in grey.
+
+There is no ground truth for this sequence, so the claim rests on our
+inspection, not on a metric. How far can the dashed boxes be trusted? On the
+held-out sequences, where ground truth shows the hidden person, \InterpHit{}
+of \InterpJudged{} interpolated boxes overlap that person with
+IoU~$\ge 0.5$ (their mean annotated visibility is \InterpVisibility{}, so
+these are genuine occlusions), against \InterpDetHit{} for the same tracks'
+detected boxes. The scene matters more than the gap length: \InterpHitNine{}
+on MOT16-09, the held-out sequence most like MOT16-08, but \InterpHitTwo{} on
+the crowded MOT16-02; by gap length, \InterpHitShort{}, \InterpHitMid{} and
+\InterpHitLong{} for gaps of 1--10, 11--20 and 21--40 frames. The dashed boxes
+are estimates, right more often than not, and we present them as such. In the
+test video the target reappears where each dashed stretch ends.
 
 \begin{figure}[t]
 \centering
@@ -188,11 +224,15 @@ higher frame rate.
 \begin{itemize}
 \item \textbf{Identity merges remain.} \ImpureFinal{} long tracks are shared
   between people and \LinksWrong{} of \LinksKnown{} checkable links are wrong.
+  An ambiguity margin halves this, at a cost in IDF1.
 \item \textbf{Re-ID is weak.} Rank-1 \RankOneResFinal{} on held-out people. A
   stronger embedding is the most direct route to safer stitching.
 \item \textbf{Recall caps crowded scenes.} People the detector never finds
   cannot be tracked; fine-tuning the backbone is the obvious next step.
-\item \textbf{Tuned on the reporting set.} See Section~\ref{sec:protocol}.
+\item \textbf{Tuned on the reporting set.} Cross-validated IDF1 is
+  \CVIDFOne{}, not \IDFOneFinal{} (Section~\ref{sec:protocol}).
+\item \textbf{Interpolated boxes are estimates.} \InterpHit{} of held-out
+  interpolated boxes are on the hidden person.
 \item \textbf{One test target, checked by eye.} The claim about the test
   video rests on frame-by-frame inspection; the quantitative claims rest on
   held-out data.
