@@ -27,7 +27,7 @@ from mot.reid.train import pair_accuracy, retrieval_metrics  # noqa: E402
 from mot.splits import VALIDATION  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from train_reid import crops_for  # noqa: E402
+from train_reid import crop_metadata, crops_for  # noqa: E402
 
 
 def main() -> None:
@@ -39,9 +39,12 @@ def main() -> None:
     torch.manual_seed(0)
     device = get_device()
     val_ids = crops_for(list(VALIDATION), PATHS.data / "mot16_reid_crops")
+    groups, frames = crop_metadata(val_ids)
+    # Hard pairs: negatives from the same sequence, positives >= 60 frames apart.
     loader = DataLoader(
         ReIDPairDataset(val_ids, transform=reid_transform(False), pairs_per_epoch=2000, seed=7,
-                        resample_each_epoch=False),
+                        resample_each_epoch=False, groups=groups, same_group_negatives=1.0,
+                        frames=frames, min_positive_gap=60),
         batch_size=128, num_workers=0)
 
     results = {}

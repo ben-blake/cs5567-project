@@ -98,6 +98,10 @@ class ReIDPairDataset(Dataset):
         cameras: dict[Path, int] | None = None,
         prefer_cross_camera: bool = True,
         resample_each_epoch: bool = True,
+        groups: dict[int, str] | None = None,
+        same_group_negatives: float = 0.0,
+        frames: dict[Path, int] | None = None,
+        min_positive_gap: int = 0,
     ):
         # An identity needs two crops to form a positive pair.
         self.identities = {k: v for k, v in identities.items() if len(v) >= 2}
@@ -112,6 +116,20 @@ class ReIDPairDataset(Dataset):
         self.prefer_cross_camera = prefer_cross_camera and bool(self.cameras)
         self.seed = seed
         self.resample_each_epoch = resample_each_epoch
+        #: identity -> scene (e.g. sequence). Negatives drawn from the same
+        #: scene cannot be told apart by background, which forces the network
+        #: to look at the person.
+        self.groups = groups or {}
+        self.same_group_negatives = same_group_negatives
+        self._by_group: dict[str, list[int]] = {}
+        for identity in self.ids:
+            group = self.groups.get(identity)
+            if group is not None:
+                self._by_group.setdefault(group, []).append(identity)
+        #: crop -> frame number. Positives closer than ``min_positive_gap``
+        #: frames are near-duplicates and teach nothing.
+        self.frames = frames or {}
+        self.min_positive_gap = min_positive_gap
         self._rng = random.Random(seed)
         self._rng_owner: int | None = None
 
@@ -126,8 +144,15 @@ class ReIDPairDataset(Dataset):
         """
         crops = self.identities[identity]
         if not self.prefer_cross_camera:
-            first, second = self._rng.sample(crops, 2)
-            return first, second
+            first = self._rng.choice(crops)
+            if self.min_positive_gap and first in self.frames:
+                distant = [
+                    p for p in crops
+                    if abs(self.frames.get(p, 10**9) - self.frames[first]) >= self.min_positive_gap
+                ]
+                if distant:
+                    return first, self._rng.choice(distant)
+            return first, self._rng.choice([p for p in crops if p is not first])
 
         first = self._rng.choice(crops)
         other_camera = [
@@ -145,6 +170,16 @@ class ReIDPairDataset(Dataset):
 
     def __len__(self) -> int:
         return self.pairs_per_epoch
+
+    def _negative_pair(self) -> tuple[int, int]:
+        """Two different identities, from the same scene when asked to."""
+        if self._by_group and self._rng.random() < self.same_group_negatives:
+            id_a = self._rng.choice(self.ids)
+            peers = [i for i in self._by_group.get(self.groups.get(id_a), []) if i != id_a]
+            if peers:
+                return id_a, self._rng.choice(peers)
+        id_a, id_b = self._rng.sample(self.ids, 2)
+        return id_a, id_b
 
     def _seed_for_worker(self) -> None:
         """Give each DataLoader worker its own random stream.
@@ -181,7 +216,7 @@ class ReIDPairDataset(Dataset):
         if same:
             first, second = self._positive_pair(self._rng.choice(self.ids))
         else:
-            id_a, id_b = self._rng.sample(self.ids, 2)
+            id_a, id_b = self._negative_pair()
             first = self._rng.choice(self.identities[id_a])
             second = self._rng.choice(self.identities[id_b])
 

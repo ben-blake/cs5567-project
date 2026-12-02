@@ -199,3 +199,27 @@ def test_reid_pairs_differ_across_dataloader_workers(tmp_path, monkeypatch):
         return torch.stack([replica[i][0] for i in range(8)])
 
     assert not torch.equal(draws(0), draws(1))
+
+
+def test_same_scene_negatives_and_distant_positives(tmp_path):
+    """Hard pairs: negatives share a scene, positives are far apart in time."""
+    from PIL import Image
+
+    from mot.data.datasets import ReIDPairDataset
+
+    identities, groups, frames = {}, {}, {}
+    for identity in range(6):
+        for frame in (1, 2, 200):
+            path = tmp_path / f"{identity}_{frame}.png"
+            Image.new("RGB", (8, 16)).save(path)
+            identities.setdefault(identity, []).append(path)
+            frames[path] = frame
+        groups[identity] = "A" if identity < 3 else "B"
+
+    dataset = ReIDPairDataset(identities, seed=0, groups=groups, same_group_negatives=1.0,
+                              frames=frames, min_positive_gap=60)
+    for _ in range(200):
+        a, b = dataset._negative_pair()
+        assert groups[a] == groups[b] and a != b
+        first, second = dataset._positive_pair(0)
+        assert abs(frames[first] - frames[second]) >= 60

@@ -28,6 +28,13 @@ from mot.reid.train import pair_accuracy, retrieval_metrics, train_reid  # noqa:
 from mot.splits import TRAIN, VALIDATION  # noqa: E402
 
 
+def crop_metadata(identities: dict[int, list[Path]]) -> tuple[dict[int, str], dict[Path, int]]:
+    """Scene (sequence) per identity and frame per crop, from crop paths."""
+    groups = {i: paths[0].parent.name for i, paths in identities.items()}
+    frames = {p: int(p.stem.split("_")[1]) for paths in identities.values() for p in paths}
+    return groups, frames
+
+
 def crops_for(names: list[str], root: Path) -> dict[int, list[Path]]:
     """Export (once) and index crops, one identity per (sequence, person)."""
     identities: dict[str, list[Path]] = {}
@@ -51,6 +58,10 @@ def main() -> None:
     parser.add_argument("--batch-size", type=int, default=128)
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--same-scene-negatives", type=float, default=1.0,
+                        help="share of negative pairs drawn from the same sequence")
+    parser.add_argument("--min-positive-gap", type=int, default=60,
+                        help="minimum frames between the two crops of a positive pair")
     parser.add_argument("--out", type=Path, default=None)
     args = parser.parse_args()
 
@@ -63,13 +74,19 @@ def main() -> None:
     print(f"train: {len(train_ids)} identities, {sum(map(len, train_ids.values()))} crops")
     print(f"val:   {len(val_ids)} identities, {sum(map(len, val_ids.values()))} crops")
 
+    train_groups, train_frames = crop_metadata(train_ids)
+    val_groups, val_frames = crop_metadata(val_ids)
     train_loader = DataLoader(
         ReIDPairDataset(train_ids, transform=reid_transform(True), pairs_per_epoch=args.pairs,
-                        seed=args.seed),
+                        seed=args.seed, groups=train_groups,
+                        same_group_negatives=args.same_scene_negatives,
+                        frames=train_frames, min_positive_gap=args.min_positive_gap),
         batch_size=args.batch_size, num_workers=args.workers)
+    # Validation pairs are always the hard kind: same scene, distant positives.
     val_loader = DataLoader(
         ReIDPairDataset(val_ids, transform=reid_transform(False), pairs_per_epoch=2000, seed=7,
-                        resample_each_epoch=False),
+                        resample_each_epoch=False, groups=val_groups, same_group_negatives=1.0,
+                        frames=val_frames, min_positive_gap=60),
         batch_size=args.batch_size, num_workers=args.workers)
 
     model = SiameseNetwork(backbone=args.backbone)
@@ -78,7 +95,7 @@ def main() -> None:
               **retrieval_metrics(model, val_ids, reid_transform(False), device=device)}
     print(f"before training: {before}")
 
-    out = args.out or PATHS.checkpoints / f"reid_{args.backbone}.pt"
+    out = args.out or PATHS.checkpoints / f"reid_{args.backbone}_hard.pt"
     history = train_reid(model, train_loader, epochs=args.epochs, learning_rate=lr,
                          device=device, val_loader=val_loader, checkpoint_path=out, log_every=0)
     after = {"pair_accuracy": history[-1]["val_accuracy"],
@@ -87,6 +104,8 @@ def main() -> None:
 
     log = out.with_suffix(".json")
     log.write_text(json.dumps({"backbone": args.backbone, "epochs": args.epochs, "lr": lr,
+                               "same_scene_negatives": args.same_scene_negatives,
+                               "min_positive_gap": args.min_positive_gap,
                                "pairs_per_epoch": args.pairs,
                                "parameters": sum(p.numel() for p in model.parameters()),
                                "before": before, "after": after, "history": history},
