@@ -10,7 +10,7 @@ re-run anything.
 | Requirement | Status | Where |
 | --- | --- | --- |
 | Source code, no model weights | Done | this repository; `git ls-files` contains no weights |
-| Tracking video, one target, MOT16 **test** sequence | Done, needs uploading | `outputs/final/MOT16-08/MOT16-08_target3_tracking.mp4` (not in git) |
+| Tracking video, one target, MOT16 **test** sequence | Done, needs uploading | `outputs/final/MOT16-08/MOT16-08_target3_only.mp4` (target only; submit this) and `..._tracking.mp4` (all tracks); not in git |
 | PDF report, >= 4 pages, letter, font <= 11 pt | Done | [report/report.pdf](../report/report.pdf): 7 pages, letter, 10 pt |
 | Abstract, introduction | Done | report sections Abstract, 1 |
 | Methodology | Done | report section 2 |
@@ -21,7 +21,8 @@ re-run anything.
 
 ## Still to do by hand
 
-1. **Upload the video.** It is 20 MB, so either attach it to Canvas or upload
+1. **Upload the video.** Submit the target-only file (17 MB); the all-tracks
+   version can go alongside as context. Either attach to Canvas or upload
    it to Drive / YouTube (unlisted) and paste the link into the submission.
    The project rule is that generated video is never committed.
 2. **Read the report as a team.** Each owner should check their section says

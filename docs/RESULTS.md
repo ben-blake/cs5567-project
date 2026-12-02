@@ -143,6 +143,58 @@ inspecting an earlier test video is what revealed identity merges (see
 "Candidates that were rejected" below), which led to the shared-track measure
 and the tie-break.
 
+### Checking our own claims
+
+Three checks added after the main results, each deciding by a rule fixed before
+the numbers were in.
+
+**Cross-validation.** The parameters were tuned on the sequences reported. Choosing
+with the same rule on two of them and scoring on the third (leave one sequence
+out, `scripts/cross_validate_tuning.py`):
+
+| | In-sample | Cross-validated |
+| --- | --- | --- |
+| IDF1 (mean) | 0.627 | **0.608** |
+| MOTA (mean) | 0.548 | **0.520** |
+| ID switches | 129 | 150 |
+| Shared tracks | 23 / 130 | 28 / 136 |
+
+The fair estimate for new footage is the cross-validated one, still far above the
+midterm system's 0.460 / 0.440.
+
+**How far can a dashed box be trusted?** On the held-out sequences, where ground
+truth shows the occluded person (`scripts/interpolation_accuracy.py`):
+
+| | Interpolated boxes | Hit rate (IoU >= 0.5) |
+| --- | --- | --- |
+| Pooled | 3,299 judged | **56%** (detected boxes on the same tracks: 89%) |
+| MOT16-02 (crowded) | | 49% |
+| MOT16-09 (most like MOT16-08) | | 85% |
+| MOT16-11 (moving camera) | | 64% |
+| Gaps of 1-10 / 11-20 / 21-40 frames | 1,050 / 536 / 1,713 | 58% / 76% / 49% |
+
+Mean annotated visibility over these frames is 0.31, so they are genuine
+occlusions. Dashed boxes are estimates, right more often than not.
+
+**Safeguards against wrong links** (`tune_tracker.py --stage stitch`, online
+settings fixed, 40 configurations):
+
+| Stitching | IDF1 | MOTA | Shared | Wrong links | Link precision |
+| --- | --- | --- | --- | --- | --- |
+| **Shipped (greedy, no margin)** | **0.627** | 0.548 | 23/130 | 51 | 71% |
+| Ambiguity margin 0.02 | 0.587 | 0.556 | 12/147 | 19 | 81% |
+| Ambiguity margin 0.1 | 0.574 | 0.551 | 10/145 | 6 | 88% |
+| Hungarian, no margin | 0.626 | 0.532 | 26/132 | 51 | 72% |
+
+A margin trades IDF1 for purity. Cross-validated, searching over these settings
+gives IDF1 0.621, below keeping the shipped ones, so they ship disabled.
+
+**Flip test-time augmentation** (each crop embedded with its mirror image): rank-1
+0.424 to 0.460 and mAP 0.326 to 0.343, but tracking IDF1 falls to 0.614 at the
+shipped settings (0.620 at best). Off.
+
+None of these changed the shipped system, so the video and its verification stand.
+
 ### Speed
 
 MOT16-09, 1920x1080, A100: detection 53 ms/frame, Re-ID embedding 26 ms,
@@ -160,7 +212,7 @@ sequence.
 | Frames | 1 to 625 of 625 (20.8 s at 30 fps), **a box with the same ID in every frame** |
 | Occlusions | two, by passers-by; the track is rejoined by 2 stitches (gaps of 8 and 22 frames) |
 | Interpolated boxes | 36 of 625 (frames 56-62, 424-452, 620-624), drawn dashed and labelled |
-| File | `outputs/final/MOT16-08/MOT16-08_target3_tracking.mp4` (not committed; see the README) |
+| Files | `outputs/final/MOT16-08/MOT16-08_target3_only.mp4` (target only, the deliverable) and `MOT16-08_target3_tracking.mp4` (all tracks in grey); same run, not committed |
 
 **How the target was chosen.** MOT16-08 was picked as a representative test
 sequence: static camera, moderate density, frequent crossings. The rule was
@@ -187,7 +239,9 @@ rests on inspection, not on a metric.
   stitches are wrong.
 - The Re-ID embedding is weak (rank-1 0.42).
 - Detection recall caps crowded scenes.
-- Tracker parameters were tuned on the sequences reported.
+- Tracker parameters were tuned on the sequences reported (cross-validated IDF1
+  0.608 vs 0.627).
+- Interpolated boxes are on the hidden person 56% of the time on held-out data.
 - One test target, verified by eye.
 
 ---
