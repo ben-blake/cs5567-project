@@ -116,6 +116,11 @@ def main() -> None:
                 "links": len(run.links),
                 "interpolated_rows": int(sum(r.interpolated for r in run.rows)),
                 "rows": len(run.rows),
+                "per_person": [
+                    [t.gt_id, t.gt_frames, round(t.coverage, 4), round(t.visible_coverage, 4),
+                     t.switches, t.pred_ids_used, t.foreign_frames]
+                    for t in report.targets
+                ],
             }
             c = entry["configs"][name]
             print(f"{seq_name} | {name:28s} MOTA {c['mota']:.3f} IDF1 {c['idf1']:.3f} "
