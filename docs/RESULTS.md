@@ -37,8 +37,8 @@ final protocol, so the comparison is like for like.
 
 Best-covered person on each held-out sequence: 245/248 frames (MOT16-02),
 379/382 (MOT16-09), 897/900 (MOT16-11). Only 5 of 94 people keep one ID with no
-switch on every frame in which they are visible. **Some people are tracked at
-the rubric's A level; most at B.**
+switch on every frame in which they are visible. **A few people are held throughout;
+most for only part of their time on screen.**
 
 ### Ablation: one change at a time
 

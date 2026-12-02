@@ -8,7 +8,7 @@ ever disagrees with a slide, **the slide is right**.
 | # | Slide | Speaker | Time | Running |
 | --- | --- | --- | --- | --- |
 | – | Title | Ben | 0:15 | 0:15 |
-| 1 | The task, and what an A means | Ben | 1:00 | 1:15 |
+| 1 | The task | Ben | 1:00 | 1:15 |
 | 2 | System design | Ben | 1:00 | 2:15 |
 | 3 | Detection: Faster R-CNN, fine-tuned | Ben | 1:00 | 3:15 |
 | 4 | Data, splits, and honest evaluation | Geethika | 1:15 | 4:30 |
@@ -25,7 +25,7 @@ ever disagrees with a slide, **the slide is right**.
 | 14 | Summary, questions | Ben | 0:30 | 14:15 |
 
 **If running long,** cut slide 11 and shorten slide 5 to two sentences. Do not
-cut the demo or slides 6, 8 and 9: they are the rubric and the judgement.
+cut the demo or slides 6, 8 and 9: they carry the result and the judgement.
 
 **Before the talk:** copy both video files onto the presenting laptop. Play the
 target-only one; keep the all-tracks one for questions. Do not
@@ -37,11 +37,11 @@ beforehand and switch to it at the Demo slide.
 ## Ben (0:00 to 3:15)
 
 **Title.** We're Group 4. We tracked one pedestrian through an MOT16 test
-video, and I'll start with what that means for grading.
+video, and I'll start with what that means.
 
-**1. The task.** An A is a box on the target in every frame and the same ID
-throughout. At the midterm our best person was held 95% of the time but the
-median person barely a fifth, so we were a B. Everything since has aimed at
+**1. The task.** The goal is a box on the target in every frame and the same
+ID throughout. At the midterm our best person was held 95% of the time but the
+median person barely a fifth. Everything since has aimed at
 closing that gap without cheating it: keeping a box on the target through
 occlusions, and never letting the ID jump to someone else.
 
@@ -141,8 +141,7 @@ drive it down, stitching pushes it back up. That's the price of stitching.
 
 **11. Every person.** Each column is one person; orange is the midterm system,
 blue is final. The gain is broad, not one lucky person. A few people are near
-100%; most are not, which is why we'd call this A for some people and B for
-most.
+100%; most are not, and we say so.
 
 **12. The video.** MOT16-08: a static street camera, normal density, people
 crossing. The rule was fixed before we looked: the longest final track that
@@ -176,8 +175,8 @@ hid a network that had learned backgrounds. Questions?
 
 ## Likely questions
 
-**Is it really an A if some boxes are interpolated?** The rubric asks for a box
-on the target in every frame without missing them. When the target is fully
+**Does an interpolated box count as tracking the target?** The task asks for a
+box on the target in every frame without missing them. When the target is fully
 hidden there is nothing to detect, so the box is our estimate. It's drawn
 dashed, labelled on screen, counted in the report (36 of 625), and we measured
 how good such estimates are: on held-out data, 56% overall and 85% on the most

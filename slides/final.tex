@@ -43,7 +43,7 @@
 \maketitle
 
 % ───────────────────────────────────────────── Ben: task and design (3:30)
-\begin{frame}{The task, and what an A means}
+\begin{frame}{The task}
   \begin{columns}[T,onlytextwidth]
     \column{0.52\textwidth}
       \textbf{Given} a MOT16 \emph{test} video, follow one pedestrian:
@@ -59,15 +59,12 @@
         \item a wrong ID is worse than a gap.
       \end{itemize}
     \column{0.44\textwidth}
-      \begin{alertblock}{Rubric}
+      \begin{alertblock}{At the midterm}
         \small
-        \textbf{A}: perfect tracking and box across frames, never missing the target.\\[0.3em]
-        \textbf{B}: a majority of frames.\\[0.3em]
-        \textbf{C}: some frames.
+        Best person held by one ID for \MidBestCov{} of their frames;
+        the median person for only \MidMedianCov.\\[0.4em]
+        \textbf{Goal for the final:} one target, every frame, one ID.
       \end{alertblock}
-      \vspace{0.3em}
-      {\small At the midterm: best person \MidBestCov, median person \MidMedianCov.
-      Solidly B.}
   \end{columns}
 \end{frame}
 
@@ -370,8 +367,8 @@
     \item Faster R-CNN (fine-tuned heads) + Siamese ResNet-18 + Kalman/Hungarian
           with tight gates + offline stitching and interpolation.
     \item Target on MOT16-\TestSeq{} held with one ID in all \TargetFrames{} frames.
-    \item Held-out IDF1 \IDFOneMid{} $\to$ \IDFOneFinal; some people at the
-          rubric's A level, most at B.
+    \item Held-out IDF1 \IDFOneMid{} $\to$ \IDFOneFinal{} (\CVIDFOne{}
+          cross-validated); a few people held throughout, most for part of the time.
     \item What moved us: measuring the right failure. A rising metric hid
           merged identities, and a rising accuracy hid a network that learned
           backgrounds.
