@@ -39,12 +39,20 @@ def pair_accuracy(
     return correct / total if total else 0.0
 
 
+def _crop_origin(path: Path) -> tuple[str, int | None]:
+    """(sequence, frame) of an exported crop, from ``<seq>/<id>_<frame>.jpg``."""
+    parts = path.stem.split("_")
+    frame = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else None
+    return path.parent.name, frame
+
+
 @torch.no_grad()
 def retrieval_metrics(
     model: SiameseNetwork,
     identities: dict[int, list[Path]],
     transform,
     device: torch.device | None = None,
+    junk_window: int = 60,
 ) -> dict[str, float]:
     """Rank-1 and mAP, every crop queried against all the others.
 
@@ -53,6 +61,13 @@ def retrieval_metrics(
     other crop and asking where the true matches land answers it, and mAP
     rewards finding *all* of a person's crops, not just the easiest one
     (Zheng et al., ICCV 2015).
+
+    Crops of the same person a few frames apart are near-duplicates: same
+    pose, same background. Left in, they let even an untrained network score
+    a high rank-1. Market-1501 discards same-camera matches as "junk" for
+    the same reason; here, a same-identity crop from the same sequence within
+    ``junk_window`` frames of the query is removed from that query's
+    ranking.
     """
     from PIL import Image
 
@@ -69,18 +84,34 @@ def retrieval_metrics(
     embeddings = embed_crops(model.eval(), batch, device=device)
     labels_t = torch.tensor(labels)
 
-    similarity = embeddings @ embeddings.T
-    similarity.fill_diagonal_(-float("inf"))     # a crop may not retrieve itself
-    order = similarity.argsort(dim=1, descending=True)[:, :-1]
-    hits = (labels_t[order] == labels_t[:, None]).float()
+    origins = [_crop_origin(Path(p)) for p in paths]
+    sequences = {name: i for i, name in enumerate(sorted({o[0] for o in origins}))}
+    seq_t = torch.tensor([sequences[o[0]] for o in origins])
+    frame_t = torch.tensor([o[1] if o[1] is not None else -(10**9) for o in origins])
 
+    same_id = labels_t[:, None] == labels_t[None, :]
+    near = (seq_t[:, None] == seq_t[None, :]) & (
+        (frame_t[:, None] - frame_t[None, :]).abs() < junk_window
+    )
+    junk = same_id & near                       # includes the query itself
+
+    similarity = (embeddings @ embeddings.T).clone()
+    similarity[junk] = -float("inf")
+    order = similarity.argsort(dim=1, descending=True)
+    valid = ~junk.gather(1, order)
+    hits = (labels_t[order] == labels_t[:, None]) & valid
+
+    has_match = hits.any(dim=1)
+    hits = hits[has_match].float()
+    valid = valid[has_match].float()
     rank1 = float(hits[:, 0].mean())
-    cumulative = hits.cumsum(dim=1)
-    ranks = torch.arange(1, hits.shape[1] + 1).float()
-    precision_at_hit = (cumulative / ranks) * hits
+    cumulative_hits = hits.cumsum(dim=1)
+    ranks = valid.cumsum(dim=1).clamp(min=1)    # junk entries do not count as ranks
+    precision_at_hit = (cumulative_hits / ranks) * hits
     average_precision = precision_at_hit.sum(dim=1) / hits.sum(dim=1).clamp(min=1)
-    return {"rank1": rank1, "mAP": float(average_precision.mean()), "crops": len(paths),
-            "identities": len(set(labels))}
+    return {"rank1": rank1, "mAP": float(average_precision.mean()),
+            "queries": int(has_match.sum()), "crops": len(paths),
+            "identities": len(set(labels)), "junk_window": junk_window}
 
 
 def train_reid(
