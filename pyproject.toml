@@ -15,6 +15,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Evaluation against ground truth and browser-playable H.264 video.
+final = ["motmetrics>=1.4", "imageio-ffmpeg>=0.4"]
 dev = ["pytest>=7.4", "ruff==0.17.0"]
 
 [build-system]
