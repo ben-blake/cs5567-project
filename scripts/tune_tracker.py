@@ -32,11 +32,11 @@ from mot.track.offline import StitchConfig  # noqa: E402
 from mot.track.tracker import FINAL_CONFIG  # noqa: E402
 
 GRID = {
-    "low_score_threshold": [0.7, 0.5],            # 0.7 = no second pass
-    "iou_threshold": [0.3, 0.5],                   # overlap needed for an online match
-    "max_age": [30, 10],                           # frames a lost track stays matchable online
-    "online_appearance_gate": [0.6, 0.3, 0.2],     # cosine distance vetoing an online match
-    "stitch_distance": [0.0, 0.15, 0.25],          # 0 = no stitching
+    "low_score_threshold": [0.7, 0.5],                # 0.7 = no second pass
+    "iou_threshold": [0.3, 0.5, 0.6],                  # overlap needed for an online match
+    "max_age": [30, 10, 5],                            # frames a lost track stays matchable
+    "online_appearance_gate": [0.6, 0.3, 0.2, 0.15],   # cosine distance vetoing a match
+    "stitch_distance": [0.0, 0.15, 0.25, 0.35],        # 0 = no stitching
 }
 MAX_INTERPOLATION_GAP = 40
 MIN_LENGTH = 15
