@@ -136,3 +136,41 @@ def test_stitch_needs_whole_tracklet_agreement():
     b.embeddings[:10] = [unit([1, 0, 0])] * 10
     merged, _ = stitch([a, b])
     assert len(merged) == 2
+
+
+class TestStitchSafeguards:
+    def test_defaults_are_greedy_without_margin(self):
+        config = StitchConfig()
+        assert config.ambiguity_margin == 0.0 and config.assignment == "greedy"
+
+    def test_unknown_assignment_is_rejected(self):
+        import pytest
+
+        with pytest.raises(ValueError):
+            StitchConfig(assignment="random")
+
+    def test_ambiguity_margin_drops_a_near_tie(self):
+        a = tracklet(1, range(0, 20), 100, [1, 0, 0])
+        b = tracklet(2, range(30, 50), 100, [1, 0.10, 0])      # distance ~0.005
+        c = tracklet(3, range(30, 50), 100, [1, 0.12, 0])      # distance ~0.007
+        _, links = stitch([a, b, c], StitchConfig(ambiguity_margin=0.02))
+        assert links == []
+        _, links = stitch([a, b, c])                             # no margin: greedy links a-b
+        assert [(k.earlier, k.later) for k in links] == [(1, 2)]
+
+    def test_ambiguity_margin_keeps_a_clear_winner(self):
+        a = tracklet(1, range(0, 20), 100, [1, 0, 0])
+        b = tracklet(2, range(30, 50), 100, [1, 0.05, 0])      # distance ~0.001
+        c = tracklet(3, range(30, 50), 100, [1, 0.5, 0])       # distance ~0.106
+        _, links = stitch([a, b, c], StitchConfig(ambiguity_margin=0.02))
+        assert [(k.earlier, k.later) for k in links] == [(1, 2)]
+
+    def test_hungarian_minimises_total_distance(self):
+        from mot.track.offline import _optimal
+
+        # Greedy takes the cheapest pair first (1-3, 0.10), forcing 2-4 (0.30):
+        # total 0.40. The optimal pairing is 1-4 + 2-3: total 0.23.
+        candidates = [(0.10, 1, 3, 5, 0.0), (0.11, 1, 4, 5, 0.0),
+                      (0.12, 2, 3, 5, 0.0), (0.30, 2, 4, 5, 0.0)]
+        chosen = sorted((c[1], c[2]) for c in _optimal(candidates))
+        assert chosen == [(1, 4), (2, 3)]

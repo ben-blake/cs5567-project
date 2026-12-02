@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from .tracker import Track
+from .tracker import Track, _assign
 
 
 @dataclass
@@ -103,6 +103,18 @@ class StitchConfig:
     position_base: float = 0.5
     position_per_frame: float = 0.05
     max_height_ratio: float = 1.5      # boxes may not change size abruptly
+    #: Uniqueness test, as in feature matching: drop a candidate link when
+    #: either tracklet has another candidate within this much appearance
+    #: distance of it. An ambiguous reappearance -- two people who both fit --
+    #: is exactly where a merge comes from. 0 disables the test.
+    ambiguity_margin: float = 0.0
+    #: "greedy" accepts candidates cheapest first; "hungarian" picks the set
+    #: of links with the lowest total appearance distance.
+    assignment: str = "greedy"
+
+    def __post_init__(self) -> None:
+        if self.assignment not in ("greedy", "hungarian"):
+            raise ValueError(f"unknown assignment {self.assignment!r}")
 
 
 @dataclass
@@ -163,6 +175,11 @@ def stitch(
 
             candidates.append((distance, a.track_id, b.track_id, gap, error))
 
+    if config.ambiguity_margin > 0:
+        candidates = _unambiguous(candidates, config.ambiguity_margin)
+    if config.assignment == "hungarian":
+        candidates = _optimal(candidates)
+
     successor: dict[int, int] = {}
     predecessor: dict[int, int] = {}
     links = []
@@ -192,6 +209,37 @@ def stitch(
             )
         )
     return merged, links
+
+
+def _unambiguous(candidates: list[tuple], margin: float) -> list[tuple]:
+    """Keep a candidate only if it beats every rival for both tracklets by ``margin``.
+
+    A rival is another candidate sharing the earlier tracklet (a different
+    possible continuation) or the later one (a different possible origin).
+    """
+    kept = []
+    for candidate in candidates:
+        distance, a_id, b_id = candidate[:3]
+        rivals = [c[0] for c in candidates
+                  if c is not candidate and (c[1] == a_id or c[2] == b_id)]
+        if all(r >= distance + margin for r in rivals):
+            kept.append(candidate)
+    return kept
+
+
+def _optimal(candidates: list[tuple]) -> list[tuple]:
+    """The one-to-one subset of candidates with the lowest total distance."""
+    if not candidates:
+        return []
+    earlier = sorted({c[1] for c in candidates})
+    later = sorted({c[2] for c in candidates})
+    row, col = {a: i for i, a in enumerate(earlier)}, {b: j for j, b in enumerate(later)}
+    cost = np.full((len(earlier), len(later)), 1e5, dtype=np.float64)
+    by_pair = {}
+    for c in candidates:
+        cost[row[c[1]], col[c[2]]] = c[0]
+        by_pair[(row[c[1]], col[c[2]])] = c
+    return [by_pair[(i, j)] for i, j in _assign(cost) if (i, j) in by_pair]
 
 
 @dataclass
