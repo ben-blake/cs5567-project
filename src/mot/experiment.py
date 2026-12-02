@@ -29,7 +29,7 @@ from .track.tracker import FINAL_CONFIG, Tracker
 FINAL_OFFLINE = dict(
     max_interpolation_gap=40,
     min_length=15,
-    stitch_config=StitchConfig(max_appearance_distance=0.25),
+    stitch_config=StitchConfig(max_appearance_distance=0.15),
 )
 
 
