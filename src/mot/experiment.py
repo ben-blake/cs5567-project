@@ -21,7 +21,24 @@ from .detect.cache import SequenceDetections
 from .pipeline import crop_people
 from .reid.siamese import SiameseNetwork, embed_crops
 from .track.offline import StitchConfig, StitchLink, TrackRow, postprocess
-from .track.tracker import Tracker
+from .track.tracker import FINAL_CONFIG, Tracker
+
+#: Offline-stage settings for the final results and video, chosen together
+#: with ``FINAL_CONFIG`` by ``scripts/tune_tracker.py`` on the held-out
+#: sequences (highest mean IDF1). See docs/RESULTS.md.
+FINAL_OFFLINE = dict(
+    max_interpolation_gap=40,
+    min_length=15,
+    stitch_config=StitchConfig(max_appearance_distance=0.25),
+)
+
+
+def run_final(
+    detections: SequenceDetections, frames: list[int], embeddings: np.ndarray
+) -> TrackingRun:
+    """The final configuration, exactly as evaluated and as rendered."""
+    return run_tracker(detections, frames, embeddings, FINAL_CONFIG, offline=True,
+                       **FINAL_OFFLINE)
 
 
 def embed_detections(

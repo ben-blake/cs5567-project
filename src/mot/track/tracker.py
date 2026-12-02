@@ -504,6 +504,6 @@ FINAL_CONFIG = dict(
     max_appearance_distance=0.6,
     kalman=True,
     high_score_threshold=0.7,
-    low_score_threshold=0.3,
+    low_score_threshold=0.5,
     low_iou_threshold=0.5,
 )

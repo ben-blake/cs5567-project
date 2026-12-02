@@ -25,7 +25,7 @@ from mot.config import PATHS, get_device  # noqa: E402
 from mot.data.mot16 import resolve_sequence  # noqa: E402
 from mot.detect.cache import SequenceDetections  # noqa: E402
 from mot.eval.benchmark import detection_quality, evaluate  # noqa: E402
-from mot.experiment import embed_detections, run_tracker  # noqa: E402
+from mot.experiment import FINAL_OFFLINE, embed_detections, run_tracker  # noqa: E402
 from mot.reid.siamese import load_checkpoint  # noqa: E402
 from mot.splits import VALIDATION  # noqa: E402
 from mot.track.tracker import FINAL_CONFIG  # noqa: E402
@@ -39,10 +39,10 @@ CONFIGS = {
     "midterm (IoU + Re-ID)": (MIDTERM, dict(use_scores=False, offline=False)),
     "+ Kalman motion": ({**MIDTERM, "kalman": True}, dict(use_scores=False, offline=False)),
     "+ low-score pass": (FINAL_CONFIG, dict(offline=False)),
-    "+ interpolation": (FINAL_CONFIG, dict(offline=True, enable_stitch=False)),
-    "+ Re-ID stitching (final)": (FINAL_CONFIG, dict(offline=True)),
+    "+ interpolation": (FINAL_CONFIG, dict(offline=True, enable_stitch=False, **FINAL_OFFLINE)),
+    "+ Re-ID stitching (final)": (FINAL_CONFIG, dict(offline=True, **FINAL_OFFLINE)),
     "final without Re-ID": ({**FINAL_CONFIG, "appearance_weight": 0.0},
-                            dict(offline=True, enable_stitch=False)),
+                            dict(offline=True, enable_stitch=False, **FINAL_OFFLINE)),
 }
 
 

@@ -35,7 +35,7 @@ GRID = {
     "low_score_threshold": [0.7, 0.5, 0.3],       # 0.7 = no second pass
     "max_interpolation_gap": [0, 10, 20, 40],
     "min_length": [0, 15],
-    "stitch_distance": [0.0, 0.15, 0.25],          # 0 = no stitching
+    "stitch_distance": [0.0, 0.15, 0.25, 0.35],    # 0 = no stitching
 }
 
 _CACHE: dict = {}

@@ -32,9 +32,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from mot.config import PATHS, get_device  # noqa: E402
 from mot.data.mot16 import resolve_sequence  # noqa: E402
 from mot.detect.cache import SequenceDetections  # noqa: E402
-from mot.experiment import embed_detections, run_tracker  # noqa: E402
+from mot.experiment import embed_detections, run_final  # noqa: E402
 from mot.reid.siamese import load_checkpoint  # noqa: E402
-from mot.track.tracker import FINAL_CONFIG  # noqa: E402
 from mot.viz.draw import _font  # noqa: E402
 
 TARGET_COLOUR = (255, 40, 40)
@@ -170,7 +169,7 @@ def main() -> None:
         emb_path.parent.mkdir(parents=True, exist_ok=True)
         np.save(emb_path, embeddings)
 
-    run = run_tracker(detections, frames, embeddings, FINAL_CONFIG, offline=True)
+    run = run_final(detections, frames, embeddings)
     out_dir = args.out or PATHS.outputs / "final" / sequence.name
     out_dir.mkdir(parents=True, exist_ok=True)
     with open(out_dir / "tracks.txt", "w") as handle:
