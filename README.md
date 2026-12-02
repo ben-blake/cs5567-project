@@ -147,6 +147,14 @@ ruff check src tests scripts
 
 Both run in CI on every pull request.
 
+## Use of AI tools
+
+We used an AI coding assistant (Claude, by Anthropic, via Claude Code) in the
+final phase of the project:
+
+- **Review and learning:** it reviewed code and explained the methods we used
+  (Kalman filtering, CLEAR-MOT and IDF1, contrastive loss).
+
 ## Team
 
 | Name              | Role                       | Owns                                      |
