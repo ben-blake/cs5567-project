@@ -32,11 +32,12 @@ from .track.tracker import FINAL_CONFIG, Tracker
 
 #: Offline-stage settings for the final results and video, chosen together
 #: with ``FINAL_CONFIG`` by ``scripts/tune_tracker.py`` on the held-out
-#: sequences (highest mean IDF1). See docs/RESULTS.md.
+#: sequences: among configurations within 0.005 of the best mean IDF1, the
+#: one with the fewest tracks shared between people. See docs/RESULTS.md.
 FINAL_OFFLINE = dict(
     max_interpolation_gap=40,
     min_length=15,
-    stitch_config=StitchConfig(max_appearance_distance=0.15),
+    stitch_config=StitchConfig(max_appearance_distance=0.25),
 )
 
 

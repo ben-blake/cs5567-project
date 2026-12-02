@@ -31,18 +31,21 @@ from mot.splits import VALIDATION  # noqa: E402
 from mot.track.tracker import FINAL_CONFIG  # noqa: E402
 
 MIDTERM = dict(appearance_weight=0.5)
+ONLINE = dict(use_scores=False, offline=False)
+OFFLINE = dict(offline=True, **FINAL_OFFLINE)
 
-#: name -> (tracker kwargs, run_tracker options). Each rung adds one change.
+#: name -> (tracker kwargs, run_tracker options). The first six are a ladder,
+#: each adding one change; the last two are variants of the final system.
 CONFIGS = {
-    "midterm (IoU only)": (dict(appearance_weight=0.0),
-                           dict(use_scores=False, offline=False)),
-    "midterm (IoU + Re-ID)": (MIDTERM, dict(use_scores=False, offline=False)),
-    "+ Kalman motion": ({**MIDTERM, "kalman": True}, dict(use_scores=False, offline=False)),
-    "+ low-score pass": (FINAL_CONFIG, dict(offline=False)),
-    "+ interpolation": (FINAL_CONFIG, dict(offline=True, enable_stitch=False, **FINAL_OFFLINE)),
-    "+ Re-ID stitching (final)": (FINAL_CONFIG, dict(offline=True, **FINAL_OFFLINE)),
+    "midterm (IoU only)": (dict(appearance_weight=0.0), ONLINE),
+    "midterm (IoU + Re-ID)": (MIDTERM, ONLINE),
+    "+ Kalman motion": ({**MIDTERM, "kalman": True}, ONLINE),
+    "+ tight gates": (FINAL_CONFIG, dict(offline=False)),
+    "+ interpolation": (FINAL_CONFIG, {**OFFLINE, "enable_stitch": False}),
+    "+ Re-ID stitching (final)": (FINAL_CONFIG, OFFLINE),
+    "final + low-score pass": ({**FINAL_CONFIG, "low_score_threshold": 0.5}, OFFLINE),
     "final without Re-ID": ({**FINAL_CONFIG, "appearance_weight": 0.0},
-                            dict(offline=True, enable_stitch=False, **FINAL_OFFLINE)),
+                            {**OFFLINE, "enable_stitch": False}),
 }
 
 

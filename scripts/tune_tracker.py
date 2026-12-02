@@ -5,6 +5,8 @@
 
 Every configuration is scored on MOT16-02, 09 and 11 (never trained on) and
 ranked by mean IDF1, the measure of how long each person keeps one identity.
+The final configuration is the one with the fewest tracks shared between
+people among those within 0.005 of the best IDF1.
 The whole grid is written to ``outputs/eval/tune_<detector>_<reid>.json`` so
 the choice can be audited. Test sequences are never touched.
 """
@@ -104,6 +106,11 @@ def main() -> None:
                            for m in ("over_95", "people", "impure", "long_tracks",
                                      "links_correct", "links_wrong", "links_unknown")}})
     summary.sort(key=lambda s: -s["idf1"])
+    near_best = [s for s in summary if s["idf1"] >= summary[0]["idf1"] - 0.005]
+    chosen = min(near_best, key=lambda s: (s["impure"], -s["idf1"]))
+    print(f"{len(near_best)} configurations within 0.005 of the best IDF1; chosen:")
+    print({k: chosen[k] for k in [*GRID, "idf1", "mota", "impure", "long_tracks",
+                                  "links_correct", "links_wrong", "links_unknown"]})
     for s in summary[:18]:
         print(f"low {s['low_score_threshold']} iou {s['iou_threshold']} age {s['max_age']:2d} "
               f"gate {s['online_appearance_gate']} stitch {s['stitch_distance']:.2f} "
@@ -114,7 +121,8 @@ def main() -> None:
 
     out = PATHS.outputs / "eval" / f"tune_{args.detector}_{reid}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps({"grid": GRID, "summary": summary, "rows": rows}, indent=2))
+    out.write_text(json.dumps({"grid": GRID, "chosen": chosen, "near_best": len(near_best),
+                               "summary": summary, "rows": rows}, indent=2))
     print(f"wrote {out}")
 
 

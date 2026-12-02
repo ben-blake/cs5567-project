@@ -275,7 +275,7 @@ class Tracker:
     The midterm configuration is the default, so earlier results reproduce.
     Re-acquisition on its own made MOT16-02 worse at 0.40 recall (see
     docs/RESULTS.md). The final configuration, :data:`FINAL_CONFIG`, adds
-    the Kalman filter and the low-score pass and leaves long-gap recovery to
+    the Kalman filter, tightens the gates, and leaves long-gap recovery to
     the offline stage in :mod:`mot.track.offline`, where both ends of a gap are
     known before a decision is made.
     """
@@ -494,16 +494,22 @@ class Tracker:
         self.frame_count = 0
 
 
-#: The configuration used for the final results and video. Chosen on the
-#: held-out training sequences; see docs/RESULTS.md.
+#: The online configuration used for the final results and video, chosen by
+#: ``scripts/tune_tracker.py`` on the held-out sequences (docs/RESULTS.md).
+#: Compared with the midterm defaults the gates are tight: a detection must
+#: overlap the Kalman prediction by 0.6 and look like the track (cosine
+#: distance <= 0.2), and a lost track stays matchable for only 5 frames.
+#: Anything longer is left to the offline stage. The low-score second pass is
+#: implemented but disabled here (low == high threshold): with the fine-tuned
+#: detector it lowered both IDF1 and MOTA.
 FINAL_CONFIG = dict(
-    max_age=30,
+    max_age=5,
     min_hits=3,
-    iou_threshold=0.3,
+    iou_threshold=0.6,
     appearance_weight=0.5,
-    max_appearance_distance=0.6,
+    max_appearance_distance=0.2,
     kalman=True,
     high_score_threshold=0.7,
-    low_score_threshold=0.5,
+    low_score_threshold=0.7,
     low_iou_threshold=0.5,
 )
