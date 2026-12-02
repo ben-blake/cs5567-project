@@ -3,25 +3,37 @@
 
 Every number in this section was measured on the three held-out training
 sequences (MOT16-02, 09, 11; 2{,}025 frames), which neither network saw during
-training, using the scripts in the repository; none is estimated. Tracker
-parameters (low-score threshold, interpolation limit, minimum track length,
-stitching threshold) were chosen by a grid search over \TuneConfigs{}
-configurations on the same held-out sequences, ranked by mean IDF1, and then
-frozen. The test sequence was not used for any choice. The ``midterm system''
-row reproduces the midterm configuration (COCO detector, Re-ID trained on random
-pairs, IoU-plus-appearance tracker) on this protocol, so the comparison is like
-for like; its numbers differ slightly from those reported at the midterm, which
-used one sequence and our own CLEAR-MOT code.
+training, using the scripts in the repository; none is estimated. The
+``midterm system'' row reproduces the midterm configuration (COCO detector,
+small Re-ID network trained on random pairs, IoU-plus-appearance tracker) under
+this protocol, so the comparison is like for like. Its numbers differ from
+those reported at the midterm, which used one sequence and our own CLEAR-MOT
+code.
+
+Five tracker parameters (overlap gate, appearance gate, lost-track lifetime,
+stitching threshold and the low-score pass) were chosen by a grid search over
+\TuneConfigs{} configurations. \TuneNearBest{} of them came within 0.005 of
+the best mean IDF1 (\TuneBestIDF{}); among those we took the one with the
+fewest shared tracks. \emph{The search used the same held-out sequences we
+report on}, so the final row of Table~\ref{tab:ablation} is optimistic by
+whatever the search over-fitted; with 94 long-visible people and gains of
+more than 0.1 IDF1 we believe the ordering is safe, but the exact values would be
+somewhat lower on new footage. The test sequence was not used for any choice.
 
 \subsection{Detection}
 
 Head fine-tuning took the training loss from \DetLossFirst{} to \DetLossLast{}
 over \DetEpochs{} epochs. On the held-out sequences at our operating threshold
-of 0.7, mean recall rose from \RecallCoco{} to \RecallFine{} and precision went
-from \PrecisionCoco{} to \PrecisionFine{} (Figure~\ref{fig:detection}). The
-improvement is real but modest: the backbone is frozen, and most remaining
-misses are small or heavily occluded people that a frozen COCO backbone barely
-represents.
+of 0.7, mean precision rose from \PrecisionCoco{} to \PrecisionFine{} while
+recall moved only from \RecallCoco{} to \RecallFine{}
+(Figure~\ref{fig:detection}). Fine-tuning mostly taught the detector what
+\emph{not} to box (MOT16 does not score reflections, mannequins or seated
+people); it did not find many more of the small, occluded pedestrians,
+which a frozen COCO backbone barely represents. Recall therefore remains the
+ceiling on crowded scenes: on MOT16-02 the final system still reaches only
+\RecallFinalTwo{}. Swapping the COCO detector back into the final system lowers MOTA from
+\MOTAFinal{} to \MOTACocoDet{} and IDF1 from \IDFOneFinal{} to
+\IDFOneCocoDet{}.
 
 \begin{figure}[t]
 \centering
@@ -33,35 +45,75 @@ at score $\ge 0.7$. Top, COCO-pretrained; bottom, fine-tuned heads.}
 
 \subsection{Re-identification}
 
-Table~\ref{tab:reid} scores each branch by pair accuracy on hard held-out
-pairs (negatives from the same sequence, positives $\ge 60$ frames apart) and
-by rank-1 and mAP when each of \ReIDQueries{} held-out crops queries all
-others, excluding same-person crops within 60 frames, which are
-near-duplicates. The naive training regime raised pair accuracy while
-\emph{lowering} retrieval below an untrained network; hard pairs reverse
-that. \ReIDVerdict{}
+Table~\ref{tab:reid} scores each branch on \ReIDIdentities{} held-out people:
+pair accuracy on hard pairs (negatives from the same sequence, positives at
+least 60 frames apart), and rank-1 and mAP when each of \ReIDQueries{} crops
+queries all the others, with same-person crops within 60 frames excluded.
+Three results stand out. Training on random pairs \emph{lowers} retrieval
+below the untrained network for both branches, even as pair accuracy rises.
+Same-scene negatives recover some of that. Only the combination of all-pairs
+batches and Market-1501 clearly beats the untrained baseline, and even then
+rank-1 is \RankOneResFinal{}: for more than half of the queries the nearest
+other crop is a different person. The embedding is useful as a veto and as
+one of several gates, not as a decision-maker; with the small random-pair
+network in its place the final tracker reaches IDF1 \IDFOneSmallReID{}
+instead of \IDFOneFinal{}.
 
 \begin{table}[t]
 \centering\small
-\caption{Re-ID on held-out identities (\ReIDIdentities{} people).}
+\caption{Re-ID on held-out identities. ``Untrained'' is the architecture
+with its head at random initialisation (and, for ResNet-18, the ImageNet
+trunk).}
 \label{tab:reid}
 \input{table_reid}
 \end{table}
 
 \subsection{Tracking}
 
-Table~\ref{tab:ablation} adds one change at a time, pooled over the held-out
-sequences: MOTA and IDF1 are means over sequences, ID switches are totals, and
-coverage is over the \PeopleLong{} people on screen for at least 100 frames.
-\AblationNarrative{}
+Table~\ref{tab:ablation} adds one change at a time. MOTA and IDF1 are means
+over the three sequences; ID switches and counts are totals; coverage is over
+the \PeopleLong{} people on screen for at least 100 frames. Reading down:
+
+\begin{itemize}
+\item The better detector and Re-ID network alone (first row against third)
+  lift MOTA from \MOTAMid{} to \MOTAMidTracker{} but barely move identity:
+  IDF1 \IDFOneMid{} to \IDFOneMidTracker{}.
+\item Tight online gates leave MOTA and IDF1 almost unchanged but cut shared
+  tracks from \ImpureKalman{} to \ImpureGates{}. This is the change that makes the
+  rest safe: tracklets are now short but pure.
+\item Interpolation and dropping short tracks cut ID switches from \IDSWGates{} to
+  \IDSWInterp{}.
+\item Stitching gives the largest gain, IDF1 \IDFOneInterp{} to
+  \IDFOneFinal{} and median coverage from \CovInterp{} to \CovFinal{}, and has a
+  visible cost: shared tracks rise again to \ImpureFinal{}.
+\end{itemize}
+
+Against ground truth, \LinksKnown{} of the \LinksTotal{} links join two
+scored people; \LinksCorrect{} are correct and \LinksWrong{} are not, a
+precision of \LinkPrecision{} (the remaining links involve a distractor or
+false positive at one end and cannot be judged). Precision is lowest on the
+crowded MOT16-02. We consider this the system's main weakness: stitching is
+worth its errors on average, but any individual long track may contain a
+wrong link, which is why we verify the video's target by eye rather than
+trusting the metric.
+
+Figure~\ref{fig:coverage} shows the gain is broad rather than confined to a
+few people, and Table~\ref{tab:sequences} breaks the final system down by
+sequence. The best-tracked person on each held-out sequence is held by one ID
+for \BestFramesTwo{}, \BestFramesNine{} and \BestFramesEleven{} frames.
+Still, only \PerfectFinal{} of \PeopleLong{} people keep one ID with no switch
+on \emph{every} frame in which they are at least 25\% visible, and the
+median person is covered for \CovFinal{} of their frames. The system tracks some
+people at the rubric's A level and most at B.
 
 \begin{table*}[t]
 \centering\small
-\caption{Ablation on the held-out sequences. Coverage: share of a person's
-frames held by the single predicted ID that covers them most; ``$\ge$90\%'':
-people covered for at least 90\% of their frames. The first row is the
-complete midterm system; the rest use the fine-tuned detector and the final
-Re-ID branch.}
+\caption{Ablation on the held-out sequences. ``Median cov.'': median share of
+a person's frames held by the single ID that covers them most; ``$\ge$90\%'':
+people covered for at least 90\% of their frames; ``Shared'': tracks of 30+
+frames that spend over 10\% of them on a second person. The first row is the
+complete midterm system; all others use the fine-tuned detector and final
+Re-ID network.}
 \label{tab:ablation}
 \input{table_ablation}
 \end{table*}
@@ -70,14 +122,15 @@ Re-ID branch.}
 \centering
 \includegraphics[width=0.85\linewidth]{figures/final_coverage.png}
 \caption{Per-person coverage on the held-out sequences. Each column is one
-person; dots show the midterm system (orange) and final system (blue).}
+person on screen for 100+ frames; dots show the midterm system (orange) and
+the final system (blue), joined by a grey line.}
 \label{fig:coverage}
 \end{figure*}
 
 \begin{table}[t]
 \centering\small
 \caption{Final system per held-out sequence. ``Best person'': frames held by
-one ID / frames on screen, for the best-tracked person.}
+one ID / frames on screen, for the best-covered person seen 100+ frames.}
 \label{tab:sequences}
 \input{table_sequences}
 \end{table}
@@ -85,39 +138,57 @@ one ID / frames on screen, for the best-tracked person.}
 \subsection{The test video}
 \label{sec:video}
 
-\VideoNarrative{}
+We chose MOT16-\TestSeq{}, a static street-level camera with moderate crowd
+density and frequent crossings, as representative of the test split, and ran
+the frozen configuration on it once. The target rule was fixed beforehand:
+the longest final track that passes through an occlusion, accepted only if
+every frame passes inspection. For inspection the rendering script writes a
+contact sheet of the target's crop in every frame. Under an earlier
+configuration this procedure rejected its first two candidates
+(Section~\ref{sec:challenges}, item 4), which is what led to the tight gates.
+Under the final configuration the rule selects track \TargetID{}, and all
+\TargetFrames{} crops show the same person: grey hooded top, blue shoulder
+bag, black trousers with a white stripe.
+
+The target is on screen for the whole sequence, frames \TargetFirst{} to
+\TargetLast{} (\VideoSeconds{}\,s), and has a box with the same ID in every
+one. Passers-by hide them twice; the online tracker breaks the track both
+times and the offline stage rejoins it with \TargetStitches{} links (gaps of
+\TargetGaps{} frames). \TargetInterp{} of the \TargetFrames{} boxes are
+interpolated rather than detected (frames \TargetInterpSpans{}); they are
+drawn dashed and labelled in the video (Figure~\ref{fig:strip}). There is no ground truth for this sequence, so
+this claim rests on our inspection, not on a metric.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\linewidth]{figures/final_target_strip.png}
-\caption{MOT16-\TestSeq{} (test), target ID \TargetID{} in red; other tracks in
-grey. Dashed boxes are interpolated through an occlusion.}
+\caption{MOT16-\TestSeq{} (test), target ID \TargetID{} in red, other tracks
+in grey. Dashed boxes are interpolated through an occlusion.}
 \label{fig:strip}
 \end{figure}
 
 \subsection{Speed and hardware}
 
-On an A100, detection takes \SecPerFrameFine{}\,s per frame at full
-resolution and the Re-ID embeddings a further fraction of that; the tracker and
-offline stage together take \TrackerMsPerFrame{}\,ms per frame on one CPU
-core. On a development laptop CPU the detector takes \CPUSecPerFrame{}\,s per
-frame. The system is offline by design and far from real time on a CPU; on a
-GPU the detector dominates and the whole pipeline runs at roughly
-\PipelineFPS{} frames per second.
+On the \GPUName{} at full $1920{\times}1080$ resolution (\SpeedSequence{}),
+detection takes \DetectMsPerFrame{}\,ms per frame, Re-ID embedding
+\EmbedMsPerFrame{}\,ms, and the tracker with its offline stage
+\TrackerMsPerFrame{}\,ms on one CPU core: \PipelineFPS{} frames per second
+end to end, excluding video rendering. On a laptop CPU the detector alone
+takes \CPUSecPerFrame{}\,s per frame. The system is offline by design: the
+stitching stage needs the whole sequence, so it could not run live even at a
+higher frame rate.
 
 \subsection{Limitations}
 
 \begin{itemize}
-\item \textbf{MOTA fell} from \MOTAMid{} to \MOTAFinal{}: interpolation and
-  low-score boxes add correct boxes and some wrong ones, and MOTA counts a
-  wrong box as heavily as a missed one. We optimised identity (IDF1, coverage),
-  which is what the rubric asks for, and we report the cost.
-\item \textbf{Re-ID is weak.} Most stitching decisions are carried by the
-  motion and size gates; appearance prevents some wrong links but rarely
-  decides a correct one alone.
+\item \textbf{Identity merges remain.} \ImpureFinal{} long tracks are shared
+  between people and \LinksWrong{} of \LinksKnown{} checkable links are wrong.
+\item \textbf{Re-ID is weak.} Rank-1 \RankOneResFinal{} on held-out people. A
+  stronger embedding is the most direct route to safer stitching.
 \item \textbf{Recall caps crowded scenes.} People the detector never finds
-  cannot be tracked; fine-tuning the full backbone is the obvious next step.
-\item \textbf{One test target, checked by eye.} The test sequence has no
-  ground truth; our claim about it rests on the frame-by-frame inspection
-  described above, while the quantitative claims rest on held-out data.
+  cannot be tracked; fine-tuning the backbone is the obvious next step.
+\item \textbf{Tuned on the reporting set.} See Section~\ref{sec:protocol}.
+\item \textbf{One test target, checked by eye.} The claim about the test
+  video rests on frame-by-frame inspection; the quantitative claims rest on
+  held-out data.
 \end{itemize}

@@ -1,0 +1,142 @@
+{
+  "reid_small (untrained)": {
+    "parameters": 1504672,
+    "pair_accuracy": 0.5275,
+    "rank1": 0.37956488132476807,
+    "mAP": 0.23429635167121887,
+    "queries": 2574,
+    "crops": 4128,
+    "identities": 121,
+    "junk_window": 60
+  },
+  "reid_small": {
+    "parameters": 1504672,
+    "pair_accuracy": 0.83,
+    "rank1": 0.2960372865200043,
+    "mAP": 0.21969905495643616,
+    "queries": 2574,
+    "crops": 4128,
+    "identities": 121,
+    "junk_window": 60
+  },
+  "reid_small_hard (untrained)": {
+    "parameters": 1504672,
+    "pair_accuracy": 0.4905,
+    "rank1": 0.37024086713790894,
+    "mAP": 0.22738896310329437,
+    "queries": 2574,
+    "crops": 4128,
+    "identities": 121,
+    "junk_window": 60
+  },
+  "reid_small_hard": {
+    "parameters": 1504672,
+    "pair_accuracy": 0.8555,
+    "rank1": 0.3170163035392761,
+    "mAP": 0.24392099678516388,
+    "queries": 2574,
+    "crops": 4128,
+    "identities": 121,
+    "junk_window": 60
+  },
+  "reid_resnet18 (untrained)": {
+    "parameters": 11505856,
+    "pair_accuracy": 0.6,
+    "rank1": 0.3772338628768921,
+    "mAP": 0.20156241953372955,
+    "queries": 2574,
+    "crops": 4128,
+    "identities": 121,
+    "junk_window": 60
+  },
+  "reid_resnet18": {
+    "parameters": 11505856,
+    "pair_accuracy": 0.7125,
+    "rank1": 0.16083915531635284,
+    "mAP": 0.08047597855329514,
+    "queries": 2574,
+    "crops": 4128,
+    "identities": 121,
+    "junk_window": 60
+  },
+  "reid_resnet18_hard (untrained)": {
+    "parameters": 11505856,
+    "pair_accuracy": 0.6355,
+    "rank1": 0.39898988604545593,
+    "mAP": 0.2152930051088333,
+    "queries": 2574,
+    "crops": 4128,
+    "identities": 121,
+    "junk_window": 60
+  },
+  "reid_resnet18_hard": {
+    "parameters": 11505856,
+    "pair_accuracy": 0.779,
+    "rank1": 0.19891220331192017,
+    "mAP": 0.12994934618473053,
+    "queries": 2574,
+    "crops": 4128,
+    "identities": 121,
+    "junk_window": 60
+  },
+  "reid_resnet18_hard_market (untrained)": {
+    "parameters": 11505856,
+    "pair_accuracy": 0.5705,
+    "rank1": 0.39665889739990234,
+    "mAP": 0.21050593256950378,
+    "queries": 2574,
+    "crops": 4128,
+    "identities": 121,
+    "junk_window": 60
+  },
+  "reid_resnet18_hard_market": {
+    "parameters": 11505856,
+    "pair_accuracy": 0.8515,
+    "rank1": 0.3348873257637024,
+    "mAP": 0.21055889129638672,
+    "queries": 2574,
+    "crops": 4128,
+    "identities": 121,
+    "junk_window": 60
+  },
+  "reid_resnet18_hard_batch (untrained)": {
+    "parameters": 11505856,
+    "pair_accuracy": 0.604,
+    "rank1": 0.39277389645576477,
+    "mAP": 0.20742516219615936,
+    "queries": 2574,
+    "crops": 4128,
+    "identities": 121,
+    "junk_window": 60
+  },
+  "reid_resnet18_hard_batch": {
+    "parameters": 11505856,
+    "pair_accuracy": 0.757,
+    "rank1": 0.25446775555610657,
+    "mAP": 0.1689445823431015,
+    "queries": 2574,
+    "crops": 4128,
+    "identities": 121,
+    "junk_window": 60
+  },
+  "reid_resnet18_hard_market_batch (untrained)": {
+    "parameters": 11505856,
+    "pair_accuracy": 0.594,
+    "rank1": 0.37995338439941406,
+    "mAP": 0.19723984599113464,
+    "queries": 2574,
+    "crops": 4128,
+    "identities": 121,
+    "junk_window": 60
+  },
+  "reid_resnet18_hard_market_batch": {
+    "parameters": 11505856,
+    "pair_accuracy": 0.8275,
+    "rank1": 0.42385393381118774,
+    "mAP": 0.3259742558002472,
+    "queries": 2574,
+    "crops": 4128,
+    "identities": 121,
+    "junk_window": 60
+  }
+}

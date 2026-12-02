@@ -1,0 +1,130 @@
+{
+  "backbone": "resnet18",
+  "epochs": 20,
+  "lr": 0.0003,
+  "same_scene_negatives": 1.0,
+  "min_positive_gap": 60,
+  "market1501": false,
+  "pairs_per_epoch": 20000,
+  "parameters": 11505856,
+  "before": {
+    "pair_accuracy": 0.5815,
+    "rank1": 0.39937838912010193,
+    "mAP": 0.21819257736206055,
+    "queries": 2574,
+    "crops": 4128,
+    "identities": 121,
+    "junk_window": 60
+  },
+  "after": {
+    "pair_accuracy": 0.7485,
+    "rank1": 0.19891220331192017,
+    "mAP": 0.12994934618473053,
+    "queries": 2574,
+    "crops": 4128,
+    "identities": 121,
+    "junk_window": 60
+  },
+  "history": [
+    {
+      "epoch": 1,
+      "loss": 0.09709781728637447,
+      "val_accuracy": 0.752
+    },
+    {
+      "epoch": 2,
+      "loss": 0.05508215464414305,
+      "val_accuracy": 0.81
+    },
+    {
+      "epoch": 3,
+      "loss": 0.04463714812022106,
+      "val_accuracy": 0.7725
+    },
+    {
+      "epoch": 4,
+      "loss": 0.03601395767063472,
+      "val_accuracy": 0.805
+    },
+    {
+      "epoch": 5,
+      "loss": 0.03204328263071692,
+      "val_accuracy": 0.787
+    },
+    {
+      "epoch": 6,
+      "loss": 0.027495108835494064,
+      "val_accuracy": 0.7785
+    },
+    {
+      "epoch": 7,
+      "loss": 0.024411565060638317,
+      "val_accuracy": 0.7745
+    },
+    {
+      "epoch": 8,
+      "loss": 0.022702075113916094,
+      "val_accuracy": 0.777
+    },
+    {
+      "epoch": 9,
+      "loss": 0.01960673638186447,
+      "val_accuracy": 0.7795
+    },
+    {
+      "epoch": 10,
+      "loss": 0.017548451526387104,
+      "val_accuracy": 0.7545
+    },
+    {
+      "epoch": 11,
+      "loss": 0.016390111297369003,
+      "val_accuracy": 0.759
+    },
+    {
+      "epoch": 12,
+      "loss": 0.015235662033223803,
+      "val_accuracy": 0.746
+    },
+    {
+      "epoch": 13,
+      "loss": 0.014386149126277038,
+      "val_accuracy": 0.748
+    },
+    {
+      "epoch": 14,
+      "loss": 0.013871695745475353,
+      "val_accuracy": 0.7505
+    },
+    {
+      "epoch": 15,
+      "loss": 0.012735019420172758,
+      "val_accuracy": 0.7485
+    },
+    {
+      "epoch": 16,
+      "loss": 0.012271581748559785,
+      "val_accuracy": 0.739
+    },
+    {
+      "epoch": 17,
+      "loss": 0.012302656046998728,
+      "val_accuracy": 0.7545
+    },
+    {
+      "epoch": 18,
+      "loss": 0.012204582722869459,
+      "val_accuracy": 0.7485
+    },
+    {
+      "epoch": 19,
+      "loss": 0.01180198338701372,
+      "val_accuracy": 0.7405
+    },
+    {
+      "epoch": 20,
+      "loss": 0.011541811767135077,
+      "val_accuracy": 0.7485
+    }
+  ]
+}

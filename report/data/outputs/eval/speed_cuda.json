@@ -1,0 +1,17 @@
+{
+  "sequence": "MOT16-09",
+  "frames": 525,
+  "resolution": [
+    1920,
+    1080
+  ],
+  "detect_seconds_per_frame": 0.052789348727618784,
+  "embed_seconds_per_frame": 0.02618774805714479,
+  "track_seconds_per_frame": 0.0021614577942853518,
+  "frames_per_second": 12.324597168239594,
+  "device": "cuda",
+  "gpu": "NVIDIA A100-SXM4-80GB",
+  "cpu": "x86_64",
+  "torch": "2.14.1+cu130",
+  "python": "3.13.16"
+}

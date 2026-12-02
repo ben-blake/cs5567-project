@@ -46,6 +46,13 @@ def macro(name: str, value) -> str:
     return f"\\newcommand{{\\{name}}}{{{value}}}"
 
 
+def best_long(config: dict) -> tuple[int, int]:
+    """(frames held, frames on screen) for the best-covered person seen 100+ frames."""
+    _, frames, coverage, *_ = max((p for p in config["per_person"] if p[1] >= 100),
+                                  key=lambda p: p[2])
+    return round(coverage * frames), frames
+
+
 def ladder_rows(evaluation: dict) -> list[dict]:
     """Per configuration: metrics pooled over the held-out sequences."""
     rows = []
@@ -87,6 +94,9 @@ def main() -> None:
     parser.add_argument("--baseline", default="coco_reid_small",
                         help="evaluation file stem reproducing the midterm system")
     parser.add_argument("--video", type=Path, required=True, help="target_<id>.json")
+    parser.add_argument("--cpu-seconds-per-frame", type=float, default=2.81,
+                        help="detector time on the development laptop CPU "
+                             "(scripts/cache_detections.py, MOT16-09, Intel i5-1038NG7)")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
 
@@ -133,6 +143,11 @@ def main() -> None:
     gates, interp = by["+ tight gates"], by["+ interpolation"]
     m(macro("ImpureGates", f"{gates['impure']} of {gates['long_tracks']}"))
     m(macro("ImpureInterp", f"{interp['impure']} of {interp['long_tracks']}"))
+    kalman = by["+ Kalman motion"]
+    m(macro("ImpureKalman", f"{kalman['impure']} of {kalman['long_tracks']}"))
+    m(macro("IDSWGates", str(gates["idsw"])))
+    m(macro("CovInterp", pct(interp["median"])))
+    m(macro("RecallFinalTwo", f"{fin['per_seq']['MOT16-02']['recall']:.2f}"))
     m(macro("IDFOneInterp", f"{interp['idf1']:.3f}"))
     m(macro("IDSWInterp", str(interp["idsw"])))
     midtracker = by["midterm (IoU + Re-ID)"]
@@ -163,10 +178,10 @@ def main() -> None:
     # Best person on each held-out sequence, final system.
     for seq, entry in final["sequences"].items():
         key = seq.replace("MOT16-", "")
-        best = entry["configs"]["+ Re-ID stitching (final)"]["best"]
         tag = {"02": "Two", "09": "Nine", "11": "Eleven"}[key]
-        m(macro(f"Best{tag}", pct(best["covered_frames"] / best["gt_frames"])))
-        m(macro(f"BestFrames{tag}", f"{best['covered_frames']}/{best['gt_frames']}"))
+        covered, total = best_long(entry["configs"]["+ Re-ID stitching (final)"])
+        m(macro(f"Best{tag}", pct(covered / total)))
+        m(macro(f"BestFrames{tag}", f"{covered}/{total}"))
 
     # Detection.
     for name, data in (("Coco", base), ("Fine", final)):
@@ -211,13 +226,35 @@ def main() -> None:
     m(macro("TargetFirst", str(video["target_first_frame"])))
     m(macro("TargetLast", str(video["target_last_frame"])))
     m(macro("TargetStitches", str(len(video["stitches_into_target"]))))
+    gaps = [str(link["gap"]) for link in video["stitches_into_target"]]
+    m(macro("TargetGaps", " and ".join([", ".join(gaps[:-1]), gaps[-1]] if len(gaps) > 1
+                                       else gaps)))
+    # Runs of interpolated frames, merging runs separated by up to 3 detections.
+    target_rows = [line.split(",") for line in
+                   args.video.with_suffix(".csv").read_text().splitlines()[1:]]
+    interpolated = [int(r[0]) for r in target_rows if r[6] == "1"]
+    spans: list[list[int]] = []
+    for frame in interpolated:
+        if spans and frame - spans[-1][1] <= 4:
+            spans[-1][1] = frame
+        else:
+            spans.append([frame, frame])
+    text = [f"{a}--{b}" for a, b in spans]
+    m(macro("TargetInterpSpans", ", ".join(text[:-1]) + " and " + text[-1]
+            if len(text) > 1 else "".join(text)))
     m(macro("VideoFrames", str(video["video_frames"])))
     m(macro("VideoSeconds", f"{video['video_frames'] / video['fps']:.1f}"))
 
-    # Speed.
-    tracker_s = [c["tracker_seconds"] / s["frames"] for s in final["sequences"].values()
-                 for n, c in s["configs"].items() if n == "+ Re-ID stitching (final)"]
-    m(macro("TrackerMsPerFrame", f"{1000 * np.mean(tracker_s):.1f}"))
+    # Speed: one clean run of scripts/benchmark_speed.py.
+    speed = json.loads((ev / "speed_cuda.json").read_text())
+    m(macro("DetectMsPerFrame", f"{1000 * speed['detect_seconds_per_frame']:.0f}"))
+    m(macro("EmbedMsPerFrame", f"{1000 * speed['embed_seconds_per_frame']:.0f}"))
+    m(macro("TrackerMsPerFrame", f"{1000 * speed['track_seconds_per_frame']:.1f}"))
+    m(macro("PipelineFPS", f"{speed['frames_per_second']:.1f}"))
+    m(macro("GPUName", speed["gpu"].replace("NVIDIA ", "").replace("-SXM4-80GB", " (80\\,GB)")))
+    m(macro("TorchVersion", speed["torch"].split("+")[0]))
+    m(macro("SpeedSequence", speed["sequence"]))
+    m(macro("CPUSecPerFrame", f"{args.cpu_seconds_per_frame:.1f}"))
 
     # Ablation table.
     def row(label: str, r: dict, bold: bool = False) -> str:
@@ -243,10 +280,10 @@ def main() -> None:
     seq_t = ["\\begin{tabular}{@{}lrrrrrr@{}}", "\\toprule",
              "Sequence & MOTA & MOTP & IDF1 & Recall & Prec. & Best person \\\\", "\\midrule"]
     for seq, c in fin["per_seq"].items():
-        b = c["best"]
+        covered, total = best_long(c)
         seq_t.append(f"{seq} & {c['mota']:.3f} & {c['motp']:.3f} & {c['idf1']:.3f} & "
                      f"{c['recall']:.3f} & {c['precision']:.3f} & "
-                     f"{b['covered_frames']}/{b['gt_frames']} \\\\")
+                     f"{covered}/{total} \\\\")
     seq_t += ["\\bottomrule", "\\end{tabular}"]
     (args.out.parent / "table_sequences.tex").write_text("\n".join(seq_t) + "\n")
 
