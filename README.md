@@ -12,24 +12,23 @@ Group 4.
 | Deliverable | Where |
 | --- | --- |
 | Source code (no weights) | this repository |
-| Tracking video, MOT16 test sequence | see [docs/RESULTS.md](docs/RESULTS.md#final-video) for the link and target |
-| Report (PDF, letter, 10 pt, ≥ 4 pages) | [report/report.pdf](report/report.pdf), source in [report/](report/) |
-| Final presentation | [slides/final.pdf](slides/final.pdf), speaker notes in [slides/FINAL_NOTES.md](slides/FINAL_NOTES.md) |
+| Tracking video: MOT16-08 (test), target ID 3, all 625 frames | not committed (generated video is gitignored); produced by `scripts/final_video.py`, see [docs/RESULTS.md](docs/RESULTS.md#final-video) |
+| Report (PDF, US letter, 10 pt, 7 pages) | [report/report.pdf](report/report.pdf), LaTeX source in [report/](report/) |
+| Final presentation | [slides/final.pdf](slides/final.pdf), speaker notes and Q&A in [slides/FINAL_NOTES.md](slides/FINAL_NOTES.md) |
 
 ## How it works
 
 ```
 frames ─► Faster R-CNN (ResNet-50-FPN, heads fine-tuned) ─► person boxes + scores
                                          │
-                          crop 128x64 ─► Siamese branch (ResNet-18) ─► 128-d embedding
+                   crop 128x64 ─► Siamese branch (ResNet-18) ─► 128-d embedding
                                          │
-          online:  Kalman predict ─► Hungarian on IoU + appearance (score ≥ 0.7)
-                                 ─► second pass on IoU for low-score boxes (0.3–0.7)
+  online:  Kalman predict ─► Hungarian on IoU + appearance, gated (IoU ≥ 0.6, distance ≤ 0.2)
                                          │
-          offline: stitch tracklets (appearance + motion + gap gates) ─► interpolate gaps
+  offline: stitch tracklets (appearance + motion + size gates) ─► interpolate gaps ≤ 40 frames
                                          │
                                          ▼
-                             MOT16 tracks.txt + target video
+                           MOT16 tracks.txt + target video
 ```
 
 Detection and embedding are cached per sequence, so every tracker experiment
@@ -47,9 +46,9 @@ src/mot/
   viz/           drawing helpers
   experiment.py  tracking from cached detections
   splits.py      train / held-out validation / test sequences
-scripts/         download, train, cache, evaluate, render
+scripts/         download, train, cache, evaluate, tune, benchmark, render, report numbers
 notebooks/       final.ipynb (the full pipeline), midterm_demo.ipynb
-report/          LaTeX report
+report/          LaTeX report; data/ holds the measured results it is generated from
 slides/          Beamer decks and speaker notes
 docs/            measured results and guides
 tests/           unit tests, run in CI
@@ -68,14 +67,14 @@ pip install -r requirements.txt && pip install -e .     # or: uv venv && uv pip 
 
 ### Model weights
 
-No weights are committed (the assignment forbids it; they are 160 MB). There are
-two kinds:
+No weights are committed (the assignment forbids it; the detector alone is
+160 MB). There are two kinds:
 
 - **Pretrained** weights (COCO Faster R-CNN, ImageNet ResNet-18) download
   automatically from torchvision on first use.
-- **Our fine-tuned** weights are produced by the two training scripts below in
-  about 25 minutes on an A100. They are written to `checkpoints/`
-  (`MOT_CKPT` overrides the location).
+- **Our fine-tuned** weights are produced by the two training scripts below,
+  about 20 minutes on an A100, and written to `checkpoints/` (`MOT_CKPT`
+  overrides the location).
 
 ## Reproducing the results
 
@@ -83,26 +82,38 @@ The simplest path is the notebook: open `notebooks/final.ipynb` in Colab, choose
 GPU runtime, and run all cells. It runs the steps below in order.
 
 ```bash
-# 1. Data: MOT16 (1.9 GB)
-python scripts/download_data.py --mot16
+# 1. Data: MOT16 (1.9 GB) and Market-1501 (150 MB)
+python scripts/download_data.py --mot16 --market1501
 
 # 2. Train (GPU). Held-out sequences MOT16-02/09/11 are never used for training.
-python scripts/train_detector.py --epochs 4                 # -> checkpoints/detector_finetuned.pt
-python scripts/train_reid.py --backbone resnet18 --epochs 20 # -> checkpoints/reid_resnet18.pt
+python scripts/train_detector.py --epochs 4      # -> checkpoints/detector_finetuned.pt
+python scripts/train_reid.py --backbone resnet18 --epochs 30 --pairs 19200 \
+    --batch-pairs --last-stride 1 --market1501   # -> checkpoints/reid_resnet18_hard_market_batch.pt
 
-# 3. Cache detections (GPU recommended: ~0.05 s/frame on an A100, ~2.8 s/frame on a laptop CPU)
-python scripts/cache_detections.py --sequence MOT16-02 MOT16-09 MOT16-11 MOT16-01 \
+# 3. Cache detections (A100 ~0.05 s/frame; laptop CPU ~2.8 s/frame)
+python scripts/cache_detections.py --sequence MOT16-02 MOT16-09 MOT16-11 MOT16-08 \
     --detector-checkpoint checkpoints/detector_finetuned.pt
 
 # 4. Metrics on the held-out sequences: the midterm-to-final ablation ladder
 python scripts/evaluate_tracking.py --detector finetuned \
-    --reid-checkpoint checkpoints/reid_resnet18.pt          # -> outputs/eval/*.json
+    --reid-checkpoint checkpoints/reid_resnet18_hard_market_batch.pt
 
-# 5. The final video on a test sequence
-python scripts/final_video.py --sequence MOT16-01 --detector finetuned \
-    --reid-checkpoint checkpoints/reid_resnet18.pt --list   # candidate targets
-python scripts/final_video.py --sequence MOT16-01 --detector finetuned \
-    --reid-checkpoint checkpoints/reid_resnet18.pt --target ID
+# 5. Tracker grid search and speed
+python scripts/tune_tracker.py --detector finetuned \
+    --reid-checkpoint checkpoints/reid_resnet18_hard_market_batch.pt
+python scripts/benchmark_speed.py --sequence MOT16-09 \
+    --detector-checkpoint checkpoints/detector_finetuned.pt \
+    --reid-checkpoint checkpoints/reid_resnet18_hard_market_batch.pt
+
+# 6. The final video on the test sequence
+python scripts/final_video.py --sequence MOT16-08 --detector finetuned \
+    --reid-checkpoint checkpoints/reid_resnet18_hard_market_batch.pt --list
+python scripts/final_video.py --sequence MOT16-08 --detector finetuned \
+    --reid-checkpoint checkpoints/reid_resnet18_hard_market_batch.pt --target 3
+
+# 7. Report numbers and figures, from the collected results
+python scripts/report_numbers.py --results report/data \
+    --video report/data/outputs/final/MOT16-08/target_3.json --out report/numbers.tex
 ```
 
 Paths default to `data/`, `checkpoints/` and `outputs/` in the repository
@@ -110,8 +121,20 @@ Paths default to `data/`, `checkpoints/` and `outputs/` in the repository
 
 ## Results
 
-See [docs/RESULTS.md](docs/RESULTS.md) for every number, how it was measured, and
-the ablation. The report's self-evaluation is built from the same files.
+On the three held-out sequences (MOT16-02, 09, 11), measured with py-motmetrics:
+
+| | Midterm system | Final system |
+| --- | --- | --- |
+| IDF1 | 0.460 | **0.627** |
+| MOTA | 0.440 | **0.548** |
+| People held by one ID for ≥ 90% of their frames | 7 / 94 | **20 / 94** |
+
+On MOT16-08 (test), target ID 3 keeps a box and the same ID in all 625 frames,
+through two occlusions; 36 of the boxes are interpolated and drawn dashed.
+Known weaknesses: 51 of 176 checkable tracklet links join two different
+people, and the Re-ID embedding is weak (rank-1 0.42). Everything, including
+the ablation and how the target was chosen, is in
+[docs/RESULTS.md](docs/RESULTS.md); the report is generated from the same data.
 
 ## Tests
 

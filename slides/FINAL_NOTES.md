@@ -1,193 +1,217 @@
 # Final presentation: speaker notes
 
-About 15 minutes: roughly 13 minutes of talk plus the video, then questions. Four
-speakers, one laptop. Every number on the slides comes from
-`report/numbers.tex`, which is generated from measured results; if a number
-here disagrees with a slide, **the slide is right**.
+About 15 minutes: 14:15 of talk including the 21-second video, then questions.
+Four speakers, one laptop. Every number on the slides comes from
+`report/numbers.tex`, generated from measured results. If a number spoken here
+ever disagrees with a slide, **the slide is right**.
 
 | # | Slide | Speaker | Time | Running |
-|---|---|---|---|---|
-| 0 | Title | Ben | 0:15 | 0:15 |
+| --- | --- | --- | --- | --- |
+| – | Title | Ben | 0:15 | 0:15 |
 | 1 | The task, and what an A means | Ben | 1:00 | 1:15 |
-| 2 | System design | Ben | 1:15 | 2:30 |
-| 3 | Detection: Faster R-CNN, fine-tuned | Ben | 1:15 | 3:45 |
-| 4 | Data, splits, and honest evaluation | Geethika | 1:30 | 5:15 |
-| 5 | Re-identification: a Siamese network | Tina | 1:15 | 6:30 |
-| 6 | The network learned the scene, not the person | Tina | 1:30 | 8:00 |
-| 7 | Association: online, then offline | Ben | 1:15 | 9:15 |
-| 8 | Challenge: the fix that made it worse | Ben | 1:15 | 10:30 |
-| 9 | Results on held-out sequences | Sanjana | 1:00 | 11:30 |
-| 10 | Every person, not just the best one | Sanjana | 0:30 | 12:00 |
-| 11 | The video | Sanjana | 0:30 | 12:30 |
-| 12 | Demo (play the video) | Sanjana | VIDEO_LENGTH | ~13:00 |
-| 13 | Self-evaluation | Sanjana | 1:15 | 14:15 |
-| 14 | Summary and questions | Ben | 0:30 | 14:45 |
+| 2 | System design | Ben | 1:00 | 2:15 |
+| 3 | Detection: Faster R-CNN, fine-tuned | Ben | 1:00 | 3:15 |
+| 4 | Data, splits, and honest evaluation | Geethika | 1:15 | 4:30 |
+| 5 | Re-identification: a Siamese network | Tina | 1:00 | 5:30 |
+| 6 | Challenge: the network learned the scene | Tina | 1:30 | 7:00 |
+| 7 | Association: online, then offline | Ben | 1:00 | 8:00 |
+| 8 | Challenge: the fix that made it worse | Ben | 1:00 | 9:00 |
+| 9 | Challenge: the video showed what the metric hid | Ben | 1:15 | 10:15 |
+| 10 | Results on held-out sequences | Sanjana | 1:00 | 11:15 |
+| 11 | Every person, not just the best one | Sanjana | 0:30 | 11:45 |
+| 12 | The video | Sanjana | 0:30 | 12:15 |
+| – | Demo: play `MOT16-08_target3_tracking.mp4` (21 s) | Sanjana | 0:30 | 12:45 |
+| 13 | Self-evaluation | Sanjana | 1:00 | 13:45 |
+| 14 | Summary, questions | Ben | 0:30 | 14:15 |
 
-If running long, cut slide 10 and shorten slide 5 to two sentences. Do not cut
-the video, slide 6 or slide 8: they are the rubric and the judgement.
+**If running long,** cut slide 11 and shorten slide 5 to two sentences. Do not
+cut the demo or slides 6, 8 and 9: they are the rubric and the judgement.
+
+**Before the talk:** copy the video file onto the presenting laptop. Do not
+stream it. Beamer cannot embed video reliably, so open it in VLC or QuickTime
+beforehand and switch to it at the Demo slide.
 
 ---
 
-## Ben (0:00 to 3:45)
+## Ben (0:00 to 3:15)
 
 **Title.** We're Group 4. We tracked one pedestrian through an MOT16 test
 video, and I'll start with what that means for grading.
 
-**1. The task.** The rubric's A is a box on the target in every frame and
-the same ID throughout. At the midterm we had one person held 95% of the time
-and the median person barely a fifth, so we were a B. Everything since has been
-aimed at closing that gap without cheating it. That means keeping a box on the
-target through occlusions, and never letting the ID jump to someone else.
+**1. The task.** An A is a box on the target in every frame and the same ID
+throughout. At the midterm our best person was held 95% of the time but the
+median person barely a fifth, so we were a B. Everything since has aimed at
+closing that gap without cheating it: keeping a box on the target through
+occlusions, and never letting the ID jump to someone else.
 
-**2. System design.** Four stages. The detector says where people are; the
-Siamese network says what each one looks like; the online tracker links them
-frame to frame; and the offline stage, which is new, repairs breaks once the
-whole video has been seen. Two design decisions matter. We run the networks
-once and cache them, so every tracker experiment takes seconds. And we use
-the fact that this is offline: the course frames it as video analysis, so we
-can decide a reappearance with both ends of the gap in view.
+**2. System design.** Four stages. The detector says where people are, the
+Siamese network says what each looks like, the online tracker links them
+frame to frame, and the offline stage, which is new, repairs breaks once the
+whole video has been seen. Two decisions matter. We run the networks once and
+cache their output, so every tracker experiment takes seconds. And we use the
+fact that this is offline: we can decide "is this the person I lost?" with
+both ends of the gap in view.
 
-**3. Detection.** Faster R-CNN with a ResNet-50 FPN backbone, COCO-pretrained.
-We froze the backbone and trained only the RPN and box head, about a third of
-the parameters, which is the assignment's few-shot setting. One detail
-matters: the new two-class head is copied from COCO's own person classifier, so
-fine-tuning starts from a detector that already works. On the held-out
-sequences recall at our threshold went up, and precision held. *Point at the
-table; read the two recall numbers.*
+**3. Detection.** Faster R-CNN, ResNet-50 with FPN, COCO-pretrained. We froze
+the backbone and trained the RPN and box head, about a third of the
+parameters, the assignment's few-shot setting. The new two-class head is
+copied from COCO's own person classifier, so fine-tuning starts from a working
+detector. *Point at the table.* Honestly: it became more precise, but recall
+barely moved. It still misses small, hidden people, and that caps crowded
+scenes.
 
-## Geethika (3:45 to 5:15)
+## Geethika (3:15 to 4:30)
 
-**4. Data and splits.** Seven training sequences have ground truth, seven test
-sequences don't. We held three training sequences out of everything: no
-detector training, no Re-ID training, no tuning on anything but them. Every
-number in this talk is measured on those three. The test sequence is only used
-for the video. Two parsing traps from the midterm still apply: 1-indexed boxes,
-and the classes that look like people but aren't scored.
+**4. Data and splits.** Seven training sequences have ground truth, seven
+test sequences don't. We held three training sequences out of everything: no
+detector training, no Re-ID training. Every number in this talk is measured on
+those three. The test sequence is used only for the video, and nothing is
+fitted on it. The parsing traps from the midterm still apply: 1-indexed boxes,
+and classes that look like people but aren't scored.
 
-The box on the right is a bug we found this round. The Re-ID pair sampler had
-one random generator, and PyTorch copies it into every loader worker. With two
-workers each pair was drawn twice. The midterm network saw half the data we
-thought it did. It's fixed, and there's a test that fails on the old code.
+The box on the right is a bug we found this round. The Re-ID sampler had one
+random generator, and PyTorch copies it into every data-loader worker, so with
+two workers every pair was drawn twice. The midterm network saw half the data
+we thought it did. It's fixed, with a test that fails on the old code.
 
-## Tina (5:15 to 8:00)
+## Tina (4:30 to 7:00)
 
 **5. Siamese network.** Re-ID asks whether two crops are the same person. A
 classifier can't do that, because new people keep arriving, so we learn a
-similarity instead: one network applied to both crops, a 128-dimensional unit
-vector out, contrastive loss to pull matches together and push others apart.
-We compared the midterm's small CNN against a ResNet-18 branch pretrained on
-ImageNet.
+similarity: one network applied to both crops, a 128-dimensional unit vector
+out, and a contrastive loss that pulls matches together and pushes others
+apart. The final branch is an ImageNet ResNet-18 with its last stride removed
+so it keeps more spatial detail; the midterm's small CNN is the baseline.
 
-**6. The scene, not the person.** This is our most interesting failure. Pair
-accuracy went up with training, and retrieval on held-out people went
-*down*, below an untrained network. The reason is that a positive pair is
-always two crops from one track, so the same street. A random negative is
-usually from a different sequence, so a different street. The network learned
-to recognise streets. That passes the pair test and is useless when tracking,
-because everyone in a frame is in the same street.
+**6. The scene, not the person.** Our most instructive failure. Pair accuracy
+went up with training, and retrieval on held-out people went *down*, below an
+untrained network. A positive pair is two crops from one track, so the same
+street; a random negative is usually from a different video, so a different
+street. The network learned streets. That passes the pair test and is useless
+for tracking, where everyone shares the street.
 
-We had also been measuring it wrong. Two crops of a person one frame apart are
-nearly identical, so even a random network finds them. We now exclude those,
-as Market-1501 does with same-camera matches.
+We'd also been measuring it wrong: two crops of a person one frame apart are
+nearly identical, and an untrained network scored 0.97 rank-1 by finding them.
+We now exclude those.
 
-The fix was negatives from the same sequence, positives at least two seconds
-apart, and Market-1501's cross-camera pairs. *Read the before/after mAP from
-the table.* Re-ID is still our weakest component, and we say so in the report.
+The fix: every training batch is 16 people from *one* scene, every pair in it
+counts, and Market-1501 adds cross-camera identities. *Point at the last row.*
+It clearly beats an untrained network in mAP; rank-1 is only modestly better.
+Re-ID is still our weakest component, and we say so.
 
-## Ben (8:00 to 10:30)
+## Ben (7:00 to 10:15)
 
-**7. Association.** Online, each frame: a Kalman filter predicts where each
-track should be; the Hungarian algorithm matches confident detections on a
-blend of overlap and appearance; then tracks that were matched last frame may
-take a low-confidence box on overlap alone. That's ByteTrack's idea, because a
-half-hidden person often scores low. Offline, once: we stitch a track that ends
-to one that starts shortly after, only if appearance, predicted position and
-size all agree. Then we fill short gaps by interpolation, drawn dashed. All the
-thresholds came from a grid search on the held-out sequences.
+**7. Association.** Online, each frame, we're deliberately conservative: the
+Kalman filter predicts each track, the Hungarian algorithm matches on overlap
+plus appearance, and a match is allowed only if the boxes overlap by 0.6
+*and* the appearance agrees. A lost track stays matchable for five frames,
+no longer. Offline, once: we stitch a track that ends to one that starts
+shortly after, only if appearance, predicted position and size all agree, then
+fill short gaps by interpolation, drawn dashed. The thresholds came from a
+grid search of 288 configurations on the held-out sequences.
 
-**8. The fix that made it worse.** At the midterm we had 176 IDs for 54
-people, and a real bug behind it. We fixed it, got exactly 54 IDs, and ID
-switches almost tripled: the tracker was handing IDs between strangers.
-Splitting one person into two IDs is cheap; merging two people into one is
-expensive. The final design keeps that lesson. Online we only do safe things.
-The risky decision, "is this the person I lost?", moved offline, where we
-can see both tracklets in full and three independent checks must agree.
+**8. The fix that made it worse.** At the midterm: 176 IDs for 54 people, and a
+real bug behind it. We fixed it, got exactly 54 IDs, and ID switches almost
+tripled: the tracker was passing IDs between strangers. Splitting one person
+is cheap; merging two is expensive. So the risky decision moved offline,
+where both tracklets are complete and three checks must agree.
 
-## Sanjana (10:30 to 14:15)
+**9. The video showed what the metric hid.** This is the challenge I'd most
+like you to remember. Our first version of the final tracker raised IDF1, so
+we rendered the test video and checked it frame by frame. Our selection rule's
+first target walked into shade where we couldn't verify the box. The second
+was three different people under one ID. IDF1 hadn't told us. So we built two
+measures for exactly this: tracks shared between two people, and every stitch
+checked against ground truth. They pointed at the *online* tracker: a lost
+track's prediction drifted for 30 frames and grabbed whoever it landed on. The
+tight gates on the previous slide cut shared tracks from 40 to 9. We also
+tried ByteTrack's low-score pass; with our detector it made things worse, so
+it's off.
 
-**9. Results.** One change per row, on the held-out sequences. Read it top to
-bottom: IDF1, which measures how long each person keeps one ID, goes up;
-median coverage goes up; the number of people held 90% of the time goes up.
-MOTA goes *down*, and we'll come back to that.
+## Sanjana (10:15 to 13:45)
 
-**10. Every person.** Each column is one person. Orange is the midterm system,
-blue is final. The point is that the gain is broad, not one lucky person.
+**10. Results.** One change per row, on the held-out sequences. Compared with
+the midterm system, IDF1, which measures how long each person keeps one ID,
+goes from 0.46 to 0.63, MOTA from 0.44 to 0.55, and the number of people held
+90% of the time from 7 to 20. Notice the "Shared" column: the tight gates
+drive it down, stitching pushes it back up. That's the price of stitching.
 
-**11. The video.** We chose MOT16-08: a static street camera, normal density,
-people crossing. The target rule was fixed before we looked: the longest final
-track that goes through an occlusion. Then we checked every frame by eye on
-contact sheets: same person, box on them, from the frame they enter to the
-frame they leave. Dashed boxes are interpolated.
+**11. Every person.** Each column is one person; orange is the midterm system,
+blue is final. The gain is broad, not one lucky person. A few people are near
+100%; most are not, which is why we'd call this A for some people and B for
+most.
 
-**12. Demo.** *Switch to the video. Don't talk over it. Point once at the
-dashed stretch when the target is occluded.*
+**12. The video.** MOT16-08: a static street camera, normal density, people
+crossing. The rule was fixed before we looked: the longest final track that
+goes through an occlusion, accepted only if every frame passes inspection. We
+checked all 625 crops on contact sheets. Same person, same ID, every frame.
+Dashed boxes are where they're hidden and the box is interpolated.
 
-**13. Self-evaluation.** Speed: on an A100 the detector dominates; the tracker
-is milliseconds per frame on a CPU. It's offline, not real-time, by design.
-Limitations: MOTA fell, because interpolation adds some wrong boxes and MOTA
-counts a wrong box like a missed one. We optimised identity because that is
-what the rubric grades, and we report the cost. Re-ID is weak, recall still
-caps crowded scenes, and the test target is verified by eye because the test
-set has no ground truth.
+**Demo.** *Switch to the video. Don't talk over it. Point once at each dashed
+stretch: around 2 seconds in and around 14 seconds in.*
 
-## Ben (14:15 to 14:45)
+**13. Self-evaluation.** Speed: on an A100 the whole pipeline runs at 12
+frames per second, and the tracker itself takes 2 milliseconds a frame on a
+CPU. It's offline by design. Limitations, plainly: about 7 in 10 stitches we
+can check are correct, so merges remain. Re-ID is weak. Recall still caps
+crowded scenes. We tuned on the same sequences we report on. And the test
+target is verified by eye, because the test set has no ground truth.
 
-**14. Summary.** A fine-tuned detector, a Siamese Re-ID branch, a Kalman and
-Hungarian tracker, and an offline repair stage. The target held with one ID for
-its whole visit. And three things we got wrong and fixed. Questions?
+## Ben (13:45 to 14:15)
+
+**14. Summary.** A fine-tuned detector, a Siamese ResNet-18, a cautious Kalman
+and Hungarian tracker, and an offline repair stage; the target held with one
+ID for the whole test video. What actually moved us forward was measuring the
+right failure: a rising metric hid merged identities, and a rising accuracy
+hid a network that had learned backgrounds. Questions?
 
 ---
 
 ## Likely questions
 
-**Is the A claim real if some boxes are interpolated?** Yes, and we're explicit
-about it. The rubric asks for a box on the target in every frame. When the
-target is fully hidden there is nothing to detect, so the box is our estimate;
-it's drawn dashed, counted in the report, and every one was checked by eye.
+**Is it really an A if some boxes are interpolated?** The rubric asks for a box
+on the target in every frame without missing them. When the target is fully
+hidden there is nothing to detect, so the box is our estimate. It's drawn
+dashed, labelled on screen, counted in the report (36 of 625), and every one
+was checked by eye.
 
-**How did you pick the target? Isn't that cherry-picking?** The rule was fixed
-before looking at test output: the longest track that passes through an
-occlusion. The quantitative claims are on held-out data across 94 people, not
-on the chosen target.
+**How did you choose the target? Isn't that cherry-picking?** The rule was
+fixed before looking: the longest track through an occlusion, accepted only if
+every frame passes. And to be transparent: under an earlier tracker
+configuration that rule's first two candidates *failed* inspection. That
+failure is what led to the tight gates. Because of that, the test video did
+influence our design, even though no parameter was fitted on it. The
+quantitative claims are on 94 held-out people, not on the chosen target.
 
-**Why did MOTA go down?** MOTA weighs a false box the same as a missed one.
-Interpolation and low-score boxes recover more misses than they add false
-boxes per *person*, but not in raw count. IDF1 and coverage, which measure
-identity, went up. The rubric is about identity.
+**Why did you tune on the sequences you report on?** MOT16 has only seven
+sequences with ground truth and we needed four to train on. A separate tuning
+set would have left one sequence to report on. We say in the report that the
+final numbers are optimistic for this reason; the gains are large compared
+with the differences among the top configurations.
+
+**Why did ByteTrack's low-score pass not help?** The extra low-confidence boxes
+added more false positives and ID switches than the occluded people they
+recovered. It's implemented and tested, just disabled.
+
+**Why is Re-ID so weak?** Everyone in a frame shares background and lighting,
+crops are small, and four training sequences give a few hundred identities.
+Market-1501 helped most. In our tracker it mostly vetoes wrong matches;
+motion and size do much of the linking.
 
 **Why not YOLO?** Offline tracking values accuracy on small, occluded people
 over frame rate, and the assignment is built around Faster R-CNN.
 
-**Why freeze the backbone?** The assignment's few-shot setting and the VRAM
-budget. Unfreezing it is the first thing we'd try next for recall.
+**Why freeze the backbone?** The assignment's few-shot setting. Unfreezing it
+is the first thing we'd try for recall.
 
-**Why does Re-ID help so little?** Within one street everyone shares the
-background and lighting, crops are small, and four training sequences give a
-few hundred identities. Even fixed, it mostly *vetoes* wrong links; motion
-does most of the linking.
+**How do you know your metrics are right?** We use py-motmetrics, the standard
+implementation, with the benchmark's distractor handling. Our own simpler
+CLEAR-MOT code is kept for comparison, and a test fails if the report's
+numbers drift from the data.
 
-**Why a Kalman filter rather than your midterm motion model?** The midterm
-model extrapolated a velocity with no notion of uncertainty. The Kalman filter
-tracks its own uncertainty and noise scales with box size, as in SORT.
-
-**How do you know your metrics are right?** We use py-motmetrics, the
-standard implementation, with the benchmark's distractor handling, and our own
-simpler implementation is in the repo for comparison. Metric code has tests.
-
-**What would you do with more time?** Fine-tune the full backbone for recall;
-train Re-ID with a batch-hard triplet loss on more identities; replace linear
+**What would you do with more time?** Train the Re-ID with more identities and
+a stronger loss, fine-tune the full detector for recall, and replace linear
 interpolation with a motion-aware one for moving cameras.
 
-**Could this run in real time?** The tracker could; the detector at full
-resolution on a GPU is the bottleneck. A lighter detector would trade recall
-on small people for speed.
+**Could it run in real time?** Not as designed: stitching needs the whole
+sequence. The online part could; on a GPU the detector is the bottleneck.
