@@ -29,8 +29,9 @@ re-run anything.
 3. **Rehearse the talk once, timed, standing.** Timings are in
    [slides/FINAL_NOTES.md](../slides/FINAL_NOTES.md). Put the video file on the
    presenting laptop; do not stream it.
-4. **Zip the source for Canvas** from a clean checkout:
-   `git archive --format=zip -o cs5567-group4-source.zip HEAD`
+4. **Zip the source for Canvas** (about 26 MB; leaves out the midterm demo
+   clips, the only video in the repository):
+   `git archive --format=zip -o cs5567-group4-source.zip HEAD -- . ':(exclude)slides/figures/*.mp4'`
 5. **Everyone submits the questionnaire individually.**
 
 ## The result in one paragraph
