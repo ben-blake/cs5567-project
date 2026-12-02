@@ -21,7 +21,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from mot.config import PATHS, describe_environment, get_device  # noqa: E402
 from mot.data.augment import reid_transform  # noqa: E402
-from mot.data.datasets import ReIDPairDataset, export_mot16_crops  # noqa: E402
+from mot.data.datasets import (  # noqa: E402
+    ReIDPairDataset,
+    export_mot16_crops,
+    market1501_cameras,
+    market1501_identities,
+)
 from mot.data.mot16 import resolve_sequence  # noqa: E402
 from mot.reid.siamese import SiameseNetwork  # noqa: E402
 from mot.reid.train import pair_accuracy, retrieval_metrics, train_reid  # noqa: E402
@@ -60,6 +65,8 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--same-scene-negatives", type=float, default=1.0,
                         help="share of negative pairs drawn from the same sequence")
+    parser.add_argument("--market1501", action="store_true",
+                        help="add Market-1501 training identities (cross-camera positives)")
     parser.add_argument("--min-positive-gap", type=int, default=60,
                         help="minimum frames between the two crops of a positive pair")
     parser.add_argument("--out", type=Path, default=None)
@@ -75,12 +82,22 @@ def main() -> None:
     print(f"val:   {len(val_ids)} identities, {sum(map(len, val_ids.values()))} crops")
 
     train_groups, train_frames = crop_metadata(train_ids)
+    cameras: dict[Path, int] = {}
+    if args.market1501:
+        market = market1501_identities(PATHS.market1501)
+        offset = max(train_ids) + 1
+        for k, (_, paths) in enumerate(sorted(market.items())):
+            train_ids[offset + k] = paths
+            train_groups[offset + k] = "market1501"
+        cameras = market1501_cameras([p for paths in market.values() for p in paths])
+        print(f"+ Market-1501: {len(market)} identities, {len(cameras)} crops")
     val_groups, val_frames = crop_metadata(val_ids)
     train_loader = DataLoader(
         ReIDPairDataset(train_ids, transform=reid_transform(True), pairs_per_epoch=args.pairs,
                         seed=args.seed, groups=train_groups,
                         same_group_negatives=args.same_scene_negatives,
-                        frames=train_frames, min_positive_gap=args.min_positive_gap),
+                        frames=train_frames, min_positive_gap=args.min_positive_gap,
+                        cameras=cameras or None),
         batch_size=args.batch_size, num_workers=args.workers)
     # Validation pairs are always the hard kind: same scene, distant positives.
     val_loader = DataLoader(
@@ -95,7 +112,8 @@ def main() -> None:
               **retrieval_metrics(model, val_ids, reid_transform(False), device=device)}
     print(f"before training: {before}")
 
-    out = args.out or PATHS.checkpoints / f"reid_{args.backbone}_hard.pt"
+    suffix = "_hard_market" if args.market1501 else "_hard"
+    out = args.out or PATHS.checkpoints / f"reid_{args.backbone}{suffix}.pt"
     history = train_reid(model, train_loader, epochs=args.epochs, learning_rate=lr,
                          device=device, val_loader=val_loader, checkpoint_path=out, log_every=0)
     after = {"pair_accuracy": history[-1]["val_accuracy"],
@@ -106,6 +124,7 @@ def main() -> None:
     log.write_text(json.dumps({"backbone": args.backbone, "epochs": args.epochs, "lr": lr,
                                "same_scene_negatives": args.same_scene_negatives,
                                "min_positive_gap": args.min_positive_gap,
+                               "market1501": args.market1501,
                                "pairs_per_epoch": args.pairs,
                                "parameters": sum(p.numel() for p in model.parameters()),
                                "before": before, "after": after, "history": history},

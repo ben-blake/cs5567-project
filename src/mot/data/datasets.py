@@ -143,7 +143,7 @@ class ReIDPairDataset(Dataset):
         (Zheng et al., ICCV 2015, Sec. 3), so we train the way it scores.
         """
         crops = self.identities[identity]
-        if not self.prefer_cross_camera:
+        if not self.prefer_cross_camera or self._lacks_camera(crops):
             first = self._rng.choice(crops)
             if self.min_positive_gap and first in self.frames:
                 distant = [
@@ -170,6 +170,10 @@ class ReIDPairDataset(Dataset):
 
     def __len__(self) -> int:
         return self.pairs_per_epoch
+
+    def _lacks_camera(self, crops: list[Path]) -> bool:
+        """True for identities without camera labels (MOT16 crops in a mixed set)."""
+        return crops[0] not in self.cameras
 
     def _negative_pair(self) -> tuple[int, int]:
         """Two different identities, from the same scene when asked to."""
