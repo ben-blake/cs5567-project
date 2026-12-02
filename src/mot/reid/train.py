@@ -53,6 +53,7 @@ def retrieval_metrics(
     transform,
     device: torch.device | None = None,
     junk_window: int = 60,
+    flip: bool = False,
 ) -> dict[str, float]:
     """Rank-1 and mAP, every crop queried against all the others.
 
@@ -68,6 +69,10 @@ def retrieval_metrics(
     the same reason; here, a same-identity crop from the same sequence within
     ``junk_window`` frames of the query is removed from that query's
     ranking.
+
+    ``flip`` embeds every crop with its mirror image as well (see
+    ``embed_crops``). It is recorded in the result so a flipped score is
+    never mistaken for a plain one.
     """
     from PIL import Image
 
@@ -81,7 +86,7 @@ def retrieval_metrics(
         paths.extend(crops)
         labels.extend([identity] * len(crops))
     batch = torch.stack([transform(Image.open(p).convert("RGB")) for p in paths])
-    embeddings = embed_crops(model.eval(), batch, device=device)
+    embeddings = embed_crops(model.eval(), batch, device=device, flip=flip)
     labels_t = torch.tensor(labels)
 
     origins = [_crop_origin(Path(p)) for p in paths]
@@ -111,7 +116,7 @@ def retrieval_metrics(
     average_precision = precision_at_hit.sum(dim=1) / hits.sum(dim=1).clamp(min=1)
     return {"rank1": rank1, "mAP": float(average_precision.mean()),
             "queries": int(has_match.sum()), "crops": len(paths),
-            "identities": len(set(labels)), "junk_window": junk_window}
+            "identities": len(set(labels)), "junk_window": junk_window, "flip": flip}
 
 
 def train_reid(

@@ -5,6 +5,10 @@
 
 Also scores each architecture untrained, so the gain from training is visible.
 Writes ``outputs/eval/reid.json``.
+
+``--flip`` ranks with mirror-image test-time augmentation (see ``embed_crops``)
+and writes ``outputs/eval/reid_flip.json`` instead. Pair accuracy is computed
+the same way either way, so it stays comparable with ``reid.json``.
 """
 
 from __future__ import annotations
@@ -34,6 +38,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("checkpoints", nargs="+", type=Path)
+    parser.add_argument("--flip", action="store_true",
+                        help="embed each crop and its mirror image (test-time augmentation)")
     args = parser.parse_args()
 
     torch.manual_seed(0)
@@ -57,10 +63,11 @@ def main() -> None:
             results[name] = {
                 "parameters": sum(p.numel() for p in model.parameters()),
                 "pair_accuracy": pair_accuracy(model, loader, device=device, max_batches=100),
-                **retrieval_metrics(model, val_ids, reid_transform(False), device=device),
+                **retrieval_metrics(model, val_ids, reid_transform(False), device=device,
+                                    flip=args.flip),
             }
             print(name, json.dumps(results[name]))
-    out = PATHS.outputs / "eval" / "reid.json"
+    out = PATHS.outputs / "eval" / ("reid_flip.json" if args.flip else "reid.json")
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(results, indent=2))
     print(f"wrote {out}")

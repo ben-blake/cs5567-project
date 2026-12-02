@@ -1,0 +1,152 @@
+{
+  "detector": "finetuned",
+  "reid": "reid_resnet18_hard_market_batch",
+  "flip": false,
+  "iou_threshold": 0.5,
+  "sequences": {
+    "MOT16-02": {
+      "interpolated": 2911,
+      "judged": 2334,
+      "hits": 1132,
+      "hit_rate": 0.48500428449014565,
+      "mean_iou": 0.3972990329066563,
+      "median_iou": 0.4855184555053711,
+      "mean_visibility": 0.3412911513466381,
+      "no_person": 433,
+      "person_absent": 144,
+      "detected_judged": 7793,
+      "detected_hit_rate": 0.8392146798408828,
+      "detected_mean_iou": 0.6888156333682874,
+      "by_gap": {
+        "1-10": {
+          "judged": 766,
+          "hit_rate": 0.5065274151436031,
+          "mean_iou": 0.41105086252790285
+        },
+        "11-20": {
+          "judged": 238,
+          "hit_rate": 0.5714285714285714,
+          "mean_iou": 0.4813214838113479
+        },
+        "21-40": {
+          "judged": 1330,
+          "hit_rate": 0.45714285714285713,
+          "mean_iou": 0.37434320974485824
+        },
+        "41-10000": {
+          "judged": 0,
+          "hit_rate": null,
+          "mean_iou": null
+        }
+      }
+    },
+    "MOT16-09": {
+      "interpolated": 814,
+      "judged": 499,
+      "hits": 426,
+      "hit_rate": 0.8537074148296593,
+      "mean_iou": 0.6538517870874945,
+      "median_iou": 0.7057685852050781,
+      "mean_visibility": 0.2455518060239715,
+      "no_person": 310,
+      "person_absent": 5,
+      "detected_judged": 2830,
+      "detected_hit_rate": 0.9752650176678446,
+      "detected_mean_iou": 0.8117197907434336,
+      "by_gap": {
+        "1-10": {
+          "judged": 173,
+          "hit_rate": 0.861271676300578,
+          "mean_iou": 0.6746977851053194
+        },
+        "11-20": {
+          "judged": 150,
+          "hit_rate": 0.9866666666666667,
+          "mean_iou": 0.7432011852661768
+        },
+        "21-40": {
+          "judged": 176,
+          "hit_rate": 0.7329545454545454,
+          "mean_iou": 0.5572110633154146
+        },
+        "41-10000": {
+          "judged": 0,
+          "hit_rate": null,
+          "mean_iou": null
+        }
+      }
+    },
+    "MOT16-11": {
+      "interpolated": 712,
+      "judged": 466,
+      "hits": 297,
+      "hit_rate": 0.6373390557939914,
+      "mean_iou": 0.5479236109973663,
+      "median_iou": 0.6364860832691193,
+      "mean_visibility": 0.21398913134249176,
+      "no_person": 201,
+      "person_absent": 45,
+      "detected_judged": 4269,
+      "detected_hit_rate": 0.9292574373389553,
+      "detected_mean_iou": 0.8151778006307915,
+      "by_gap": {
+        "1-10": {
+          "judged": 111,
+          "hit_rate": 0.6666666666666666,
+          "mean_iou": 0.5700707316130131
+        },
+        "11-20": {
+          "judged": 148,
+          "hit_rate": 0.8175675675675675,
+          "mean_iou": 0.6377120732858375
+        },
+        "21-40": {
+          "judged": 207,
+          "hit_rate": 0.4927536231884058,
+          "mean_iou": 0.4718510370503589
+        },
+        "41-10000": {
+          "judged": 0,
+          "hit_rate": null,
+          "mean_iou": null
+        }
+      }
+    }
+  },
+  "pooled": {
+    "interpolated": 4437,
+    "judged": 3299,
+    "hits": 1855,
+    "hit_rate": 0.562291603516217,
+    "mean_iou": 0.4573811419477321,
+    "median_iou": 0.5609099268913269,
+    "mean_visibility": 0.30882777619115376,
+    "no_person": 944,
+    "person_absent": 194,
+    "detected_judged": 14892,
+    "detected_hit_rate": 0.8908810099382218,
+    "detected_mean_iou": 0.7483951967187638,
+    "by_gap": {
+      "1-10": {
+        "judged": 1050,
+        "hit_rate": 0.5819047619047619,
+        "mean_iou": 0.4713005035510841
+      },
+      "11-20": {
+        "judged": 536,
+        "hit_rate": 0.7555970149253731,
+        "mean_iou": 0.5977911898942748
+      },
+      "21-40": {
+        "judged": 1713,
+        "hit_rate": 0.4897840046701693,
+        "mean_iou": 0.4049146414323402
+      },
+      "41-10000": {
+        "judged": 0,
+        "hit_rate": null,
+        "mean_iou": null
+      }
+    }
+  }
+}

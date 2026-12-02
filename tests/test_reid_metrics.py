@@ -1,5 +1,6 @@
 """Rank-1 / mAP must not be inflated by near-duplicate crops."""
 
+import pytest
 import torch
 import torch.nn.functional as F
 from PIL import Image
@@ -53,6 +54,34 @@ def test_near_duplicates_do_not_count(tmp_path):
     result = retrieval_metrics(ColourEmbedder(), identities, to_tensor,
                                device=torch.device("cpu"), junk_window=60)
     assert result["rank1"] == 0.0
+
+
+class CountingEmbedder(ColourEmbedder):
+    """Counts forward passes, to show whether the flip reached the model."""
+
+    def __init__(self):
+        super().__init__()
+        self.calls = 0
+
+    def forward_once(self, x):
+        self.calls += 1
+        return super().forward_once(x)
+
+
+def test_retrieval_metrics_accepts_flip(tmp_path):
+    palette = [(255, 0, 0), (0, 255, 0), (0, 0, 255)]
+    identities = make_crops(tmp_path, lambda i, f: palette[i])
+    cpu = torch.device("cpu")
+
+    plain_model, flipped_model = CountingEmbedder(), CountingEmbedder()
+    plain = retrieval_metrics(plain_model, identities, to_tensor, device=cpu)
+    flipped = retrieval_metrics(flipped_model, identities, to_tensor, device=cpu, flip=True)
+
+    assert plain["flip"] is False and flipped["flip"] is True
+    assert flipped_model.calls == 2 * plain_model.calls     # each crop and its mirror
+    # Mean colour does not change under a mirror, so neither may the scores.
+    assert flipped["rank1"] == plain["rank1"] == 1.0
+    assert flipped["mAP"] == pytest.approx(plain["mAP"])
 
 
 def test_batch_contrastive_loss_is_zero_when_separated_and_positive_otherwise():

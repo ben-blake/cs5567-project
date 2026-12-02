@@ -47,8 +47,10 @@ and the number of people held by one ID for at least 90\% of their frames from
 MOT16-\TestSeq{} test sequence the chosen target keeps a single ID and a box
 in all \TargetFrames{} frames, through two occlusions; \TargetInterp{} of
 those boxes are interpolated and are marked as such in the video. We also
-report what still fails: of the tracklet links we could check against ground
-truth, \LinksWrong{} of \LinksKnown{} join two different people, because the
+check our own claims: chosen on two held-out sequences and scored on the
+third, the tracker still reaches IDF1 \CVIDFOne{}; interpolated boxes land on
+the hidden person in \InterpHit{} of held-out cases; and \LinksWrong{} of
+\LinksKnown{} checkable tracklet links join two different people, because the
 re-identification embedding remains weak.
 \end{abstract}
 
@@ -259,7 +261,7 @@ on one is neither rewarded nor penalised.
 
 \textbf{Evaluation.} CLEAR-MOT (MOTA, MOTP)~\cite{bernardin2008clear} and
 IDF1~\cite{ristani2016idf1} are computed with py-motmetrics
-1.4.0~\cite{heindl2024motmetrics} at IoU $\ge 0.5$. Because the rubric is about
+1.4.0~\cite{heindl2024motmetrics} at IoU $\ge 0.5$. Because the task is about
 one person, we also report, for each ground-truth person, \emph{coverage}:
 the fraction of their frames in which a single predicted ID (the one that
 covers them most) is on them. Two further measures target identity merges.

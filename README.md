@@ -12,7 +12,7 @@ Group 4.
 | Deliverable | Where |
 | --- | --- |
 | Source code (no weights) | this repository |
-| Tracking video: MOT16-08 (test), target ID 3, all 625 frames | not committed (generated video is gitignored); produced by `scripts/final_video.py`, see [docs/RESULTS.md](docs/RESULTS.md#final-video) |
+| Tracking video: MOT16-08 (test), target ID 3, all 625 frames | not committed (generated video is gitignored); `scripts/final_video.py --target 3 --target-only` for the target alone, without the flag for all tracks; see [docs/RESULTS.md](docs/RESULTS.md#final-video) |
 | Report (PDF, US letter, 10 pt, 7 pages) | [report/report.pdf](report/report.pdf), LaTeX source in [report/](report/) |
 | Final presentation | [slides/final.pdf](slides/final.pdf), speaker notes and Q&A in [slides/FINAL_NOTES.md](slides/FINAL_NOTES.md) |
 
@@ -131,8 +131,10 @@ On the three held-out sequences (MOT16-02, 09, 11), measured with py-motmetrics:
 
 On MOT16-08 (test), target ID 3 keeps a box and the same ID in all 625 frames,
 through two occlusions; 36 of the boxes are interpolated and drawn dashed.
-Known weaknesses: 51 of 176 checkable tracklet links join two different
-people, and the Re-ID embedding is weak (rank-1 0.42). Everything, including
+Cross-validated (tuned on two held-out sequences, scored on the third), IDF1
+is 0.608. Known weaknesses: 51 of 176 checkable tracklet links join two
+different people, interpolated boxes are on the hidden person 56% of the time,
+and the Re-ID embedding is weak (rank-1 0.42). Everything, including
 the ablation and how the target was chosen, is in
 [docs/RESULTS.md](docs/RESULTS.md); the report is generated from the same data.
 

@@ -13,9 +13,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from mot.tuning import cross_validate  # noqa: E402
 
 LADDER = [
     "midterm (IoU only)",
@@ -318,6 +323,72 @@ def main() -> None:
             t.append(f"{label} & {r['pair_accuracy']:.3f} & {r['rank1']:.3f} & {r['mAP']:.3f} \\\\")
         t += ["\\bottomrule", "\\end{tabular}"]
         (args.out.parent / name).write_text("\n".join(t) + "\n")
+
+    # Leave-one-sequence-out: choose on two held-out sequences, score on the third.
+    if tune:
+        cv = cross_validate(tune["rows"], list(tune["grid"]))["aggregate"]
+        m(macro("CVIDFOne", f"{cv['cv_mean_idf1']:.3f}"))
+        m(macro("CVMOTA", f"{cv['cv_mean_mota']:.3f}"))
+        m(macro("CVIDSW", str(cv["cv_total_idsw"])))
+        m(macro("CVShared", f"{cv['cv_total_impure']} of {cv['cv_total_long_tracks']}"))
+        m(macro("CVLinksWrong", str(cv["cv_links_wrong"])))
+        m(macro("CVLinksKnown", str(cv["cv_links_correct"] + cv["cv_links_wrong"])))
+
+    # Interpolated boxes against ground truth.
+    interp_path = ev / f"interpolation_{args.final}.json"
+    if interp_path.is_file():
+        interp = json.loads(interp_path.read_text())
+        pooled = interp["pooled"]
+        m(macro("InterpJudged", f"{pooled['judged']:,}"))
+        m(macro("InterpHit", pct(pooled["hit_rate"], 0)))
+        m(macro("InterpIoU", f"{pooled['mean_iou']:.2f}"))
+        m(macro("InterpDetHit", pct(pooled["detected_hit_rate"], 0)))
+        m(macro("InterpVisibility", f"{pooled['mean_visibility']:.2f}"))
+        for span, tag in (("1-10", "Short"), ("11-20", "Mid"), ("21-40", "Long")):
+            m(macro(f"InterpHit{tag}", pct(pooled["by_gap"][span]["hit_rate"], 0)))
+            m(macro(f"InterpJudged{tag}", f"{pooled['by_gap'][span]['judged']:,}"))
+        for seq, tag in (("MOT16-02", "Two"), ("MOT16-09", "Nine"), ("MOT16-11", "Eleven")):
+            m(macro(f"InterpHit{tag}", pct(interp["sequences"][seq]["hit_rate"], 0)))
+
+    # Stitching safeguards, online settings fixed at the shipped values.
+    stitch_path = ev / f"tune_stitch_{args.final}.json"
+    if stitch_path.is_file():
+        stitch = json.loads(stitch_path.read_text())
+
+        def setting(distance, margin, assignment, summary=stitch["summary"]):
+            return next(s for s in summary if s["stitch_distance"] == distance
+                        and s["ambiguity_margin"] == margin and s["assignment"] == assignment)
+
+        def precision(s):
+            return pct(s["links_correct"] / max(1, s["links_correct"] + s["links_wrong"]), 0)
+
+        margin = setting(0.25, 0.02, "greedy")
+        m(macro("MarginIDF", f"{margin['idf1']:.3f}"))
+        m(macro("MarginMOTA", f"{margin['mota']:.3f}"))
+        m(macro("MarginShared", f"{margin['impure']} of {margin['long_tracks']}"))
+        m(macro("MarginLinksWrong", str(margin["links_wrong"])))
+        m(macro("MarginLinksCorrect", str(margin["links_correct"])))
+        m(macro("MarginPrecision", precision(margin)))
+        widest = setting(0.25, 0.1, "greedy")
+        m(macro("WideMarginIDF", f"{widest['idf1']:.3f}"))
+        m(macro("WideMarginPrecision", precision(widest)))
+        hungarian = setting(0.25, 0.0, "hungarian")
+        m(macro("HungarianIDF", f"{hungarian['idf1']:.3f}"))
+        m(macro("HungarianMOTA", f"{hungarian['mota']:.3f}"))
+        m(macro("StitchConfigs", str(len(stitch["summary"]))))
+        stitch_cv = cross_validate(stitch["rows"], list(stitch["grid"]))["aggregate"]
+        m(macro("StitchCVIDF", f"{stitch_cv['cv_mean_idf1']:.3f}"))
+        flip_path = ev / f"tune_stitch_{args.final}_flip.json"
+        if flip_path.is_file():
+            flip = json.loads(flip_path.read_text())
+            m(macro("FlipIDF", f"{setting(0.25, 0.0, 'greedy', flip['summary'])['idf1']:.3f}"))
+            m(macro("FlipBestIDF", f"{max(s['idf1'] for s in flip['summary']):.3f}"))
+
+    flip_reid = ev / "reid_flip.json"
+    if flip_reid.is_file():
+        r = json.loads(flip_reid.read_text())[args.final.split("_", 1)[1]]
+        m(macro("RankOneFlip", f"{r['rank1']:.3f}"))
+        m(macro("MAPFlip", f"{r['mAP']:.3f}"))
 
     if tune:
         best = tune["chosen"]

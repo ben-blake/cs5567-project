@@ -183,8 +183,18 @@ def embed_crops(
     crops: torch.Tensor,
     device: torch.device | None = None,
     batch_size: int = 128,
+    flip: bool = False,
 ) -> torch.Tensor:
-    """Embed a stack of crops ``(N, 3, H, W)``, batching to bound memory."""
+    """Embed a stack of crops ``(N, 3, H, W)``, batching to bound memory.
+
+    With ``flip``, each crop is also embedded mirrored left to right and the
+    two embeddings are averaged and renormalised. A mirrored person is still
+    the same person, but the network does not respond to both views
+    identically; the average is exactly mirror-invariant, so which way someone
+    faces no longer moves their embedding. It is a common test-time
+    augmentation for re-identification, costs a second forward pass, and needs
+    no retraining. Off by default, so cached results are unchanged.
+    """
     if device is not None:
         model = model.to(device)
     model.eval()
@@ -194,7 +204,12 @@ def embed_crops(
         batch = crops[start : start + batch_size]
         if device is not None:
             batch = batch.to(device)
-        embeddings.append(model.forward_once(batch).cpu())
+        embedding = model.forward_once(batch)
+        if flip:
+            # dims=[3] is the width axis of (N, C, H, W): a horizontal mirror.
+            mirrored = model.forward_once(torch.flip(batch, dims=[3]))
+            embedding = F.normalize(embedding + mirrored, p=2, dim=1)
+        embeddings.append(embedding.cpu())
     if not embeddings:
         return torch.empty(0, model.embedding_dim)
     return torch.cat(embeddings)

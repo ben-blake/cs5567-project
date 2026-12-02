@@ -49,6 +49,17 @@ def run_final(
                        **FINAL_OFFLINE)
 
 
+def run_name(detector: str, reid: str, flip: bool = False) -> str:
+    """Name of one detector + Re-ID combination, e.g. ``finetuned_reid_resnet18``.
+
+    It names both the embedding cache directory and the evaluation file stem.
+    Flipped embeddings are different numbers from the same checkpoint, so they
+    get their own name: a cache written with one setting must never be read
+    back as the other.
+    """
+    return f"{detector}_{reid}" + ("_flip" if flip else "")
+
+
 def embed_detections(
     model: SiameseNetwork,
     sequence: Sequence,
@@ -56,10 +67,12 @@ def embed_detections(
     min_score: float = 0.0,
     device: torch.device | None = None,
     progress: bool = True,
+    flip: bool = False,
 ) -> np.ndarray:
     """Appearance embedding for every cached box with score >= ``min_score``.
 
-    Rows for boxes below the floor are left as zeros and never read.
+    Rows for boxes below the floor are left as zeros and never read. ``flip``
+    adds the mirror-image test-time augmentation described in ``embed_crops``.
     """
     embeddings = np.zeros((len(detections.scores), model.embedding_dim), dtype=np.float32)
     frames = np.unique(detections.frames)
@@ -77,7 +90,7 @@ def embed_detections(
             continue
         image = Image.open(sequence.frame_path(int(frame))).convert("RGB")
         crops = crop_people(image, detections.boxes[index])
-        embeddings[index] = embed_crops(model, crops, device=device).numpy()
+        embeddings[index] = embed_crops(model, crops, device=device, flip=flip).numpy()
     return embeddings
 
 

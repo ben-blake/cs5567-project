@@ -5,8 +5,10 @@
         --detector-checkpoint ckpt/detector_finetuned.pt --reid-checkpoint ckpt/reid.pt
 
 Runs detection, embedding and tracking from scratch (no caches) and writes
-``outputs/eval/speed.json`` with seconds per frame for each stage and the
-hardware it ran on.
+``outputs/eval/speed_<device>.json`` with seconds per frame for each stage and
+the hardware it ran on. ``--flip`` times embedding with mirror-image test-time
+augmentation (two forward passes per crop) and writes
+``speed_<device>_flip.json`` instead.
 """
 
 from __future__ import annotations
@@ -37,6 +39,8 @@ def main() -> None:
     parser.add_argument("--detector-checkpoint", type=Path, required=True)
     parser.add_argument("--reid-checkpoint", type=Path, required=True)
     parser.add_argument("--max-frames", type=int, default=None)
+    parser.add_argument("--flip", action="store_true",
+                        help="embed each crop and its mirror image (test-time augmentation)")
     args = parser.parse_args()
 
     device = get_device()
@@ -50,7 +54,7 @@ def main() -> None:
                                  progress=False)
     started = time.perf_counter()
     embeddings = embed_detections(reid, sequence, detections, min_score=0.3, device=device,
-                                  progress=False)
+                                  progress=False, flip=args.flip)
     embed = (time.perf_counter() - started) / len(frames)
     run = run_final(detections, frames, embeddings)
     track = run.tracker_seconds / len(frames)
@@ -64,13 +68,14 @@ def main() -> None:
         "embed_seconds_per_frame": embed,
         "track_seconds_per_frame": track,
         "frames_per_second": 1.0 / (detect + embed + track),
+        "flip": args.flip,
         "device": str(device),
         "gpu": torch.cuda.get_device_name(0) if device.type == "cuda" else None,
         "cpu": platform.processor() or platform.machine(),
         "torch": torch.__version__,
         "python": platform.python_version(),
     }
-    out = PATHS.outputs / "eval" / f"speed_{device.type}.json"
+    out = PATHS.outputs / "eval" / f"speed_{device.type}{'_flip' if args.flip else ''}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, indent=2))
     print(json.dumps(result, indent=2))

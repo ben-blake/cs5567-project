@@ -8,7 +8,7 @@ ever disagrees with a slide, **the slide is right**.
 | # | Slide | Speaker | Time | Running |
 | --- | --- | --- | --- | --- |
 | – | Title | Ben | 0:15 | 0:15 |
-| 1 | The task, and what an A means | Ben | 1:00 | 1:15 |
+| 1 | The task | Ben | 1:00 | 1:15 |
 | 2 | System design | Ben | 1:00 | 2:15 |
 | 3 | Detection: Faster R-CNN, fine-tuned | Ben | 1:00 | 3:15 |
 | 4 | Data, splits, and honest evaluation | Geethika | 1:15 | 4:30 |
@@ -20,14 +20,15 @@ ever disagrees with a slide, **the slide is right**.
 | 10 | Results on held-out sequences | Sanjana | 1:00 | 11:15 |
 | 11 | Every person, not just the best one | Sanjana | 0:30 | 11:45 |
 | 12 | The video | Sanjana | 0:30 | 12:15 |
-| – | Demo: play `MOT16-08_target3_tracking.mp4` (21 s) | Sanjana | 0:30 | 12:45 |
+| – | Demo: play `MOT16-08_target3_only.mp4` (21 s) | Sanjana | 0:30 | 12:45 |
 | 13 | Self-evaluation | Sanjana | 1:00 | 13:45 |
 | 14 | Summary, questions | Ben | 0:30 | 14:15 |
 
 **If running long,** cut slide 11 and shorten slide 5 to two sentences. Do not
-cut the demo or slides 6, 8 and 9: they are the rubric and the judgement.
+cut the demo or slides 6, 8 and 9: they carry the result and the judgement.
 
-**Before the talk:** copy the video file onto the presenting laptop. Do not
+**Before the talk:** copy both video files onto the presenting laptop. Play the
+target-only one; keep the all-tracks one for questions. Do not
 stream it. Beamer cannot embed video reliably, so open it in VLC or QuickTime
 beforehand and switch to it at the Demo slide.
 
@@ -36,11 +37,11 @@ beforehand and switch to it at the Demo slide.
 ## Ben (0:00 to 3:15)
 
 **Title.** We're Group 4. We tracked one pedestrian through an MOT16 test
-video, and I'll start with what that means for grading.
+video, and I'll start with what that means.
 
-**1. The task.** An A is a box on the target in every frame and the same ID
-throughout. At the midterm our best person was held 95% of the time but the
-median person barely a fifth, so we were a B. Everything since has aimed at
+**1. The task.** The goal is a box on the target in every frame and the same
+ID throughout. At the midterm our best person was held 95% of the time but the
+median person barely a fifth. Everything since has aimed at
 closing that gap without cheating it: keeping a box on the target through
 occlusions, and never letting the ID jump to someone else.
 
@@ -133,19 +134,22 @@ it's off.
 **10. Results.** One change per row, on the held-out sequences. Compared with
 the midterm system, IDF1, which measures how long each person keeps one ID,
 goes from 0.46 to 0.63, MOTA from 0.44 to 0.55, and the number of people held
-90% of the time from 7 to 20. Notice the "Shared" column: the tight gates
+90% of the time from 7 to 20. We tuned on these same sequences, so we also
+cross-validated: tuned on two, scored on the third, IDF1 is 0.61. That's the
+fair number, and it's still far above the midterm. Notice the "Shared" column: the tight gates
 drive it down, stitching pushes it back up. That's the price of stitching.
 
 **11. Every person.** Each column is one person; orange is the midterm system,
 blue is final. The gain is broad, not one lucky person. A few people are near
-100%; most are not, which is why we'd call this A for some people and B for
-most.
+100%; most are not, and we say so.
 
 **12. The video.** MOT16-08: a static street camera, normal density, people
 crossing. The rule was fixed before we looked: the longest final track that
 goes through an occlusion, accepted only if every frame passes inspection. We
 checked all 625 crops on contact sheets. Same person, same ID, every frame.
-Dashed boxes are where they're hidden and the box is interpolated.
+Dashed boxes are where they're hidden and the box is interpolated. Can you
+trust a dashed box? On held-out data with ground truth, 56% land on the hidden
+person, and 85% on the scene most like this one.
 
 **Demo.** *Switch to the video. Don't talk over it. Point once at each dashed
 stretch: around 2 seconds in and around 14 seconds in.*
@@ -153,7 +157,9 @@ stretch: around 2 seconds in and around 14 seconds in.*
 **13. Self-evaluation.** Speed: on an A100 the whole pipeline runs at 12
 frames per second, and the tracker itself takes 2 milliseconds a frame on a
 CPU. It's offline by design. Limitations, plainly: about 7 in 10 stitches we
-can check are correct, so merges remain. Re-ID is weak. Recall still caps
+can check are correct, so merges remain. A stricter "ambiguity" rule gets that
+to 8 in 10 but loses identity elsewhere, so it's off. Flip augmentation
+improved Re-ID retrieval but not tracking, so it's off too. Re-ID is weak. Recall still caps
 crowded scenes. We tuned on the same sequences we report on. And the test
 target is verified by eye, because the test set has no ground truth.
 
@@ -169,11 +175,16 @@ hid a network that had learned backgrounds. Questions?
 
 ## Likely questions
 
-**Is it really an A if some boxes are interpolated?** The rubric asks for a box
-on the target in every frame without missing them. When the target is fully
+**Does an interpolated box count as tracking the target?** The task asks for a
+box on the target in every frame without missing them. When the target is fully
 hidden there is nothing to detect, so the box is our estimate. It's drawn
-dashed, labelled on screen, counted in the report (36 of 625), and every one
-was checked by eye.
+dashed, labelled on screen, counted in the report (36 of 625), and we measured
+how good such estimates are: on held-out data, 56% overall and 85% on the most
+similar scene land on the hidden person.
+
+**Why show only the target in the video?** The assignment asks for a video of a
+single target. The all-tracks version of the same run is there too, and the
+report measures every person, not just this one.
 
 **How did you choose the target? Isn't that cherry-picking?** The rule was
 fixed before looking: the longest track through an occlusion, accepted only if
@@ -184,10 +195,9 @@ influence our design, even though no parameter was fitted on it. The
 quantitative claims are on 94 held-out people, not on the chosen target.
 
 **Why did you tune on the sequences you report on?** MOT16 has only seven
-sequences with ground truth and we needed four to train on. A separate tuning
-set would have left one sequence to report on. We say in the report that the
-final numbers are optimistic for this reason; the gains are large compared
-with the differences among the top configurations.
+sequences with ground truth and we needed four to train on. So we
+cross-validated: choose on two, score on the third. That gives IDF1 0.61
+instead of 0.63; we report both.
 
 **Why did ByteTrack's low-score pass not help?** The extra low-confidence boxes
 added more false positives and ID switches than the occluded people they
