@@ -1,0 +1,260 @@
+\documentclass[10pt,letterpaper,twocolumn]{article}
+
+\usepackage[margin=0.75in,columnsep=0.28in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{newtxtext,newtxmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,backgrounds}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf}
+\usepackage{enumitem}
+\setlist{nosep,leftmargin=*}
+
+\input{numbers}
+
+\title{\Large\bfseries Single-Target Pedestrian Tracking on MOT16 with\\
+Faster R-CNN, Siamese Re-Identification and Offline Track Linking}
+\author{Ben Blake \and Geethika Padamati \and Tina Nguyen \and Sanjana Aileni\\[2pt]
+\small Group 4, COMP-SCI 5567 Deep Learning, University of Missouri--Kansas City}
+\date{}
+
+\begin{document}
+\maketitle
+
+% ---------------------------------------------------------------------------
+\begin{abstract}
+We build an offline tracking-by-detection system that follows a single
+pedestrian through MOT16 street video. A COCO-pretrained Faster R-CNN, with
+its heads fine-tuned on MOT16, proposes person boxes. A Siamese network,
+trained with a contrastive loss on crops cut from the MOT16 ground truth,
+embeds each box. A Hungarian tracker with a Kalman motion model then links
+boxes frame to frame, and an offline stage joins broken tracklets by
+appearance and fills short gaps by interpolation. At the midterm the system
+held its best-tracked person for \MidBestCov{} of their frames but the median
+person for only \MidMedianCov{}, and re-identification had no measurable
+effect. Our final tracker raises IDF1 on three held-out training sequences
+from \IDFOneMid{} to \IDFOneFinal{} and the median per-person coverage from
+\CovMid{} to \CovFinal{}, with \PerfectFinal{} of \PeopleLong{} long-visible
+people now held by one ID in every frame they are visible. On the MOT16-\TestSeq{} test
+sequence we track the chosen target for all \TargetFrames{} frames it is
+present with a single ID; \TargetInterp{} of those boxes are interpolated
+across occlusions, and every one is marked as such in the video.
+\end{abstract}
+
+% ---------------------------------------------------------------------------
+\section{Introduction}
+
+Video object tracking asks two questions of every frame: \emph{where} are the
+objects, and \emph{which} of them have we seen before. The first is
+detection, and modern detectors answer it well one image at a time. The
+second is what makes tracking hard. A detector has no notion that the person
+in frame 10 is the person it saw in frame 9; that link must be inferred,
+and it must survive people crossing, being hidden behind one another, and
+frames in which the detector simply misses them.
+
+Pedestrian tracking matters because so many systems need a trajectory rather
+than a snapshot: crowd analytics and urban planning count flows, autonomous
+vehicles predict where a person will step next, sports and retail analytics
+summarise movement, and search tasks need to find one person across hours of
+footage. In all of these a single swapped identity can silently corrupt the
+result, which is why identity, not just localisation, is the quantity we
+optimise.
+
+The course task is to follow at least one target pedestrian through a MOT16
+test sequence~\cite{milan2016mot16}, with a correct box in every frame and no
+loss of identity. We follow the course's suggested design: a pretrained
+Faster R-CNN detector~\cite{ren2015faster} fine-tuned on the provided data, a
+Siamese re-identification (Re-ID) network~\cite{bromley1993signature}, and an
+offline tracker. Our contributions are:
+\begin{itemize}
+\item an end-to-end, tested implementation in PyTorch~\cite{paszke2019pytorch}
+  and torchvision~\cite{torchvision2016}, reproducible from one Colab notebook;
+\item a tracker that combines Kalman prediction~\cite{kalman1960,bewley2016sort},
+  low-confidence association~\cite{zhang2022bytetrack} and offline,
+  appearance-gated tracklet linking, measured one change at a time;
+\item an honest account of what did not work, including a midterm fix that
+  made tracking worse, and why the offline design avoids that failure.
+\end{itemize}
+
+% ---------------------------------------------------------------------------
+\section{Methodology}
+
+\subsection{System design}
+
+Figure~\ref{fig:system} shows the pipeline. It runs in two passes. The
+\emph{online} pass reads frames in order: detect, embed, associate. The
+\emph{offline} pass runs once the whole sequence has been seen and repairs
+the online pass's identity breaks, which is possible precisely because the
+course frames the problem as offline video analysis. Detection and
+embedding are cached per sequence, so the tracker, which takes seconds, can
+be re-run and ablated without re-running the networks.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+  font=\small,
+  box/.style={draw, rounded corners=2pt, align=center, minimum height=1.05cm,
+              inner sep=4pt, fill=#1},
+  box/.default=white,
+  arr/.style={-{Stealth[length=2.2mm]}, thick},
+  node distance=0.42cm]
+\node[box=gray!10] (frames) {Video\\frames};
+\node[box=blue!10, right=of frames] (det) {Faster R-CNN\\ResNet-50-FPN\\{\footnotesize heads fine-tuned}};
+\node[box=blue!10, right=of det] (crop) {Crop each box\\$128{\times}64$};
+\node[box=blue!10, right=of crop] (reid) {Siamese branch\\ResNet-18\\{\footnotesize 128-d unit embedding}};
+\node[box=orange!15, right=of reid] (assoc) {Online association\\Kalman + Hungarian\\{\footnotesize two passes by score}};
+\node[box=green!15, right=of assoc] (off) {Offline stage\\stitch tracklets\\interpolate gaps};
+\node[box=gray!10, right=of off] (out) {Video +\\target ID};
+\draw[arr] (frames) -- (det);
+\draw[arr] (det) -- node[above,font=\scriptsize]{boxes} (crop);
+\draw[arr] (crop) -- (reid);
+\draw[arr] (reid) -- node[above,font=\scriptsize]{emb.} (assoc);
+\draw[arr] (assoc) -- node[above,font=\scriptsize]{tracklets} (off);
+\draw[arr] (off) -- (out);
+\draw[arr] (det.south) |- ++(0,-0.55) -| node[pos=0.25,below,font=\scriptsize]{boxes + scores (all $\ge 0.3$)} (assoc.south);
+\begin{scope}[on background layer]
+\node[draw=gray!60, dashed, rounded corners, fit=(det)(crop)(reid), inner sep=5pt,
+      label={[font=\scriptsize,gray]above:run once per sequence, cached}] {};
+\end{scope}
+\end{tikzpicture}
+\caption{System overview. The networks run once per sequence and their
+outputs are cached; the online tracker and offline stage run on the cache.}
+\label{fig:system}
+\end{figure*}
+
+\subsection{Detection: Faster R-CNN}
+
+Faster R-CNN~\cite{ren2015faster} extends R-CNN~\cite{girshick2014rich} and
+Fast R-CNN~\cite{girshick2015fast} by generating region proposals inside the
+network with a Region Proposal Network (RPN) that shares the convolutional
+backbone with the detection head, so each image is processed once. We use
+torchvision's implementation with a ResNet-50~\cite{he2016resnet} backbone and
+a Feature Pyramid Network~\cite{lin2017fpn}, pretrained on
+COCO~\cite{lin2014coco}. The FPN matters here: distant pedestrians are small,
+and the pyramid gives the RPN high-resolution features for them. We chose a
+two-stage detector over a single-shot one such as YOLO~\cite{redmon2016yolo}
+because offline tracking values accuracy on small, occluded people over
+frame rate.
+
+For fine-tuning we replace COCO's 91-class box predictor with a two-class
+(background, person) predictor and, rather than initialising it randomly,
+copy into it COCO's background and person rows. Fine-tuning therefore starts
+from the pretrained person detector instead of from a classifier that must
+relearn what a person is. Following the assignment's few-shot setting, the
+backbone and FPN stay frozen and only the RPN and box head train:
+\DetTrainable{} of \DetTotal{} parameters.
+
+\subsection{Re-identification: a Siamese network}
+
+Re-ID answers whether two crops show the same person. A classifier over the
+people in a video cannot do this, because new people enter constantly; a
+Siamese network~\cite{bromley1993signature} instead learns a
+\emph{similarity}, applying one weight-shared branch to both crops and
+comparing the embeddings. Each crop is resized to $128{\times}64$, the
+Market-1501 normalisation~\cite{zheng2015market}, and mapped to an
+$L_2$-normalised 128-dimensional vector. Training uses the contrastive
+loss~\cite{hadsell2006contrastive}
+\begin{equation}
+\mathcal{L} = \tfrac12\big[\,y\,d^2 + (1-y)\max(0,\,m-d)^2\,\big],
+\end{equation}
+where $d$ is the Euclidean distance between embeddings, $y=1$ for a same-person
+pair and $m=1$. We compare two branches: the midterm's four-block CNN trained
+from scratch (\ReIDSmallParams{} parameters) and an ImageNet-pretrained
+ResNet-18~\cite{he2016resnet,deng2009imagenet} trunk with the same embedding
+head (\ReIDResParams{} parameters). Training crops come from the MOT16 ground
+truth of the training split only, with random crops, flips, colour jitter and
+random erasing~\cite{zhong2020random} to simulate occlusion.
+
+\subsection{Online association}
+
+Each live track keeps its box, a Kalman filter, and a gallery of its last 30
+appearance embeddings. For each new frame:
+\begin{enumerate}
+\item \textbf{Predict.} A constant-velocity Kalman filter~\cite{kalman1960}
+  over box centre, aspect ratio and height, with noise proportional to box
+  height as in SORT and Deep SORT~\cite{bewley2016sort,wojke2017deepsort},
+  predicts where each track should be.
+\item \textbf{First pass.} Detections with score $\ge 0.7$ are matched to
+  tracks by the Hungarian algorithm~\cite{kuhn1955hungarian} on the cost
+  \begin{equation}
+  C_{ij} = (1-\lambda)\,\big(1-\mathrm{IoU}(\hat b_i, b_j)\big) + \lambda\, \min_{g\in G_i}\big(1-g^\top e_j\big),
+  \end{equation}
+  with $\lambda=0.5$. Pairs with $\mathrm{IoU}<0.3$ or appearance distance
+  $>0.6$ are forbidden outright.
+\item \textbf{Second pass.} Tracks still unmatched may take a detection with
+  score in $[0.3, 0.7)$ if $\mathrm{IoU}\ge 0.5$, on overlap alone. This is
+  ByteTrack's observation~\cite{zhang2022bytetrack}: a partly occluded person
+  often scores low, and discarding that box is what breaks the track. Low
+  boxes never start a track and never update the appearance gallery, since
+  their crops are mostly occluder.
+\item \textbf{Lifecycle.} Unmatched high-score detections start tentative
+  tracks, confirmed after three hits; tracks are deleted after 30 missed
+  frames.
+\end{enumerate}
+
+\subsection{Offline stage}
+
+The online tracker must decide at once whether a reappearing person is
+someone it lost. Offline, both ends of the gap are known, so we decide then.
+\textbf{Stitching} considers every pair of tracklets $(A,B)$ where $B$ starts
+$1$ to $60$ frames after $A$ ends, and accepts the link only if all of the
+following hold: the cosine distance between the mean embedding of $A$'s last
+ten confident frames and $B$'s first ten is at most \StitchApp{}; $B$ starts
+within $(0.5 + 0.05\,g)$ box heights of where $A$'s final velocity predicts
+after a gap of $g$ frames; and the box height changes by less than $1.5\times$.
+Candidates are accepted greedily, most similar first, so each tracklet
+gains at most one predecessor and one successor. \textbf{Interpolation}
+then fills gaps of up to 60 frames inside a track linearly, a standard
+offline step~\cite{zhang2022bytetrack,du2023strongsort}. Interpolated boxes
+are flagged; they are drawn dashed in the video and counted separately below.
+
+\subsection{Implementation details}
+
+\textbf{Data split.} MOT16 has seven training sequences with ground truth and
+seven test sequences without. We hold out \textsc{02}, \textsc{09} and
+\textsc{11} (static elevated, static street-level and moving camera) from all
+training and report every metric on them; the detector and Re-ID network
+train on \textsc{04}, \textsc{05}, \textsc{10} and \textsc{13}. The video is
+produced on a test sequence.
+
+\textbf{Training.} \DetTrainingDetails{} \ReIDTrainingDetails{}
+
+\textbf{Annotation handling.} MOT16 boxes are 1-indexed; we convert on read.
+Only class 1 (pedestrian) with a non-zero confidence flag is scored; classes
+2, 7, 8 and 12 (person on vehicle, static person, distractor, reflection) are
+excluded from training and, as in the benchmark kit, a prediction that lands
+on one is neither rewarded nor penalised.
+
+\textbf{Evaluation.} CLEAR-MOT (MOTA, MOTP)~\cite{bernardin2008clear} and
+IDF1~\cite{ristani2016idf1} are computed with py-motmetrics
+1.4.0~\cite{heindl2024motmetrics} at IoU $\ge 0.5$. Because the rubric is about
+one person, we also report, for each ground-truth person, \emph{coverage}:
+the fraction of their frames in which a single predicted ID (the one that
+covers them most) is on them.
+
+\textbf{Hardware and software.} \HardwareDetails{}
+
+% ---------------------------------------------------------------------------
+\section{Challenges and How We Solved Them}
+\input{challenges}
+
+% ---------------------------------------------------------------------------
+\section{Self-Evaluation}
+\input{evaluation}
+
+% ---------------------------------------------------------------------------
+\section{Conclusion}
+\input{conclusion}
+
+{\small
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+}
+
+\end{document}

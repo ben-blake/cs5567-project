@@ -1,0 +1,334 @@
+% Final presentation, COMP-SCI 5567 Group 4
+% Build:  latexmk -xelatex final.tex   (or let CI do it)
+% Every number comes from ../report/numbers.tex, generated from measured results
+% by scripts/report_numbers.py. Do not type numbers into this file.
+\documentclass[aspectratio=169,11pt]{beamer}
+
+\usetheme{metropolis}
+\metroset{block=fill}
+
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, calc}
+\usepackage{xcolor}
+
+\definecolor{umkcblue}{HTML}{005583}
+\definecolor{accent}{HTML}{E08B2E}
+\definecolor{target}{HTML}{D62828}
+\setbeamercolor{frametitle}{bg=umkcblue}
+\setbeamercolor{progress bar}{fg=accent}
+
+\input{../report/numbers}
+
+\title{Tracking One Pedestrian Through MOT16}
+\subtitle{Faster R-CNN, Siamese re-identification, and an offline tracker}
+\author{Ben Blake \and Geethika Padamati \and Tina Nguyen \and Sanjana Aileni}
+\institute{Group 4 \\ COMP-SCI 5567, Deep Learning \\ University of Missouri--Kansas City}
+\date{Final Presentation}
+
+\tikzset{
+  stage/.style={rectangle, rounded corners=2pt, draw=umkcblue, fill=umkcblue!8,
+                text width=1.9cm, align=center, minimum height=1.05cm, font=\scriptsize},
+  offline/.style={stage, draw=accent, fill=accent!12},
+  io/.style={rectangle, rounded corners=2pt, draw=gray!60, fill=gray!10,
+             text width=1.4cm, align=center, minimum height=1.05cm, font=\scriptsize},
+  flow/.style={-{Stealth[length=2mm]}, thick, draw=gray!70},
+}
+
+\newcommand{\slidefigure}[2][\linewidth]{%
+  \IfFileExists{figures/#2}{\includegraphics[width=#1]{figures/#2}}{%
+    \fbox{\parbox{0.8\linewidth}{\centering\scriptsize\ttfamily\detokenize{figures/#2}}}}}
+
+\begin{document}
+\maketitle
+
+% ───────────────────────────────────────────── Ben: task and design (3:30)
+\begin{frame}{The task, and what an A means}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.52\textwidth}
+      \textbf{Given} a MOT16 \emph{test} video, follow one pedestrian:
+      \begin{itemize}
+        \item a box on them in \textbf{every} frame they are in,
+        \item the \textbf{same ID} the whole way through.
+      \end{itemize}
+      \vspace{0.6em}
+      \textbf{Why it is hard}
+      \begin{itemize}
+        \item people cross and hide one another,
+        \item the detector misses frames,
+        \item a wrong ID is worse than a gap.
+      \end{itemize}
+    \column{0.44\textwidth}
+      \begin{alertblock}{Rubric}
+        \small
+        \textbf{A}: perfect tracking and box across frames, never missing the target.\\[0.3em]
+        \textbf{B}: a majority of frames.\\[0.3em]
+        \textbf{C}: some frames.
+      \end{alertblock}
+      \vspace{0.3em}
+      {\small At the midterm: best person \MidBestCov, median person \MidMedianCov.
+      Solidly B.}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{System design}
+  \centering
+  \begin{tikzpicture}[node distance=0.32cm]
+    \node[io]                     (f)  {Frames};
+    \node[stage, right=of f]      (d)  {Faster R-CNN\\\textsc{fine-tuned heads}};
+    \node[stage, right=of d]      (e)  {Siamese\\ResNet-18\\\textsc{128-d embedding}};
+    \node[stage, right=of e]      (a)  {Kalman +\\Hungarian\\\textsc{two passes}};
+    \node[offline, right=of a]    (o)  {Stitch +\\interpolate\\\textsc{offline}};
+    \node[io, right=of o]         (v)  {Video +\\target ID};
+    \draw[flow] (f)--(d); \draw[flow] (d)--(e); \draw[flow] (e)--(a);
+    \draw[flow] (a)--(o); \draw[flow] (o)--(v);
+    \node[below=0.25cm of d, font=\scriptsize, align=center] {\emph{where?}};
+    \node[below=0.25cm of e, font=\scriptsize, align=center] {\emph{what do they\\look like?}};
+    \node[below=0.25cm of a, font=\scriptsize, align=center] {\emph{who is who,\\frame to frame?}};
+    \node[below=0.25cm of o, font=\scriptsize, align=center] {\emph{repair breaks,\\seeing both ends}};
+  \end{tikzpicture}
+  \vspace{1.0em}
+
+  \begin{columns}[T,onlytextwidth]
+    \column{0.48\textwidth}\small
+      \textbf{Run the networks once.} Detections and embeddings are cached per
+      sequence; every tracker experiment then runs in seconds on a laptop.
+    \column{0.48\textwidth}\small
+      \textbf{Use that it is offline.} The course frames this as video analysis:
+      the whole clip exists before we answer, so identity can be repaired with
+      hindsight.
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Detection: Faster R-CNN, fine-tuned}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.5\textwidth}\small
+      \begin{itemize}
+        \item ResNet-50 + FPN, COCO-pretrained. FPN gives the RPN fine features
+              for small, distant people.
+        \item Backbone frozen; RPN and box head trained on 4 sequences
+              (\DetFrames{} frames, \DetEpochs{} epochs):
+              \textbf{\DetTrainable{} of \DetTotal{}} parameters.
+        \item New 2-class head \textbf{seeded from COCO's person row}, so
+              training starts from a working detector.
+      \end{itemize}
+    \column{0.46\textwidth}
+      \centering\small
+      Held-out sequences, score $\ge 0.7$\\[0.4em]
+      \begin{tabular}{@{}lrr@{}}
+        \toprule
+        & COCO & Fine-tuned \\
+        \midrule
+        Recall    & \RecallCoco    & \textbf{\RecallFine} \\
+        Precision & \PrecisionCoco & \textbf{\PrecisionFine} \\
+        \bottomrule
+      \end{tabular}\\[0.8em]
+      {\scriptsize Held out: MOT16-02, 09, 11. Never trained on.}
+  \end{columns}
+\end{frame}
+
+% ───────────────────────────────────────────── Geethika: data (2:00)
+\begin{frame}{Data, splits, and honest evaluation}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.5\textwidth}\small
+      \textbf{MOT16}: 7 train sequences (with ground truth), 7 test (without).
+      \begin{itemize}
+        \item \textbf{Train}: 04, 05, 10, 13 (detector and Re-ID).
+        \item \textbf{Held out}: 02, 09, 11 --- every number we report.
+        \item \textbf{Test}: the video. No ground truth, so nothing is tuned there.
+      \end{itemize}
+      \vspace{0.3em}
+      Traps handled in parsing: 1-indexed boxes; classes 2/7/8/12 are people
+      that are \emph{not} scored.
+    \column{0.46\textwidth}\small
+      \begin{alertblock}{A bug in data loading}
+        The Re-ID pair sampler had one seeded generator. PyTorch copies it into
+        every loader worker, so with $N$ workers each pair was drawn $N$ times.
+        The midterm saw half the pairs it claimed. Fixed with per-worker
+        seeding, and a test that fails on the old code.
+      \end{alertblock}
+  \end{columns}
+\end{frame}
+
+% ───────────────────────────────────────────── Tina: Re-ID (3:00)
+\begin{frame}{Re-identification: a Siamese network}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.52\textwidth}\small
+      \begin{itemize}
+        \item Learns \emph{similarity}, not a list of people: new people need no
+              retraining.
+        \item One branch applied to both crops; $128{\times}64$ input;
+              128-d unit vector.
+        \item Contrastive loss: pull same-person pairs together, push others
+              past a margin.
+        \item Branch: midterm CNN from scratch (\ReIDSmallParams) vs.\
+              ImageNet ResNet-18 (\ReIDResParams).
+      \end{itemize}
+    \column{0.44\textwidth}
+      \centering
+      \begin{tikzpicture}[node distance=0.25cm, font=\scriptsize]
+        \node[io, text width=1.0cm] (a) {crop A};
+        \node[io, text width=1.0cm, below=0.5cm of a] (b) {crop B};
+        \node[stage, right=of a, text width=1.3cm] (na) {branch};
+        \node[stage, right=of b, text width=1.3cm] (nb) {branch};
+        \node[right=0.5cm of $(na)!0.5!(nb)$, draw, circle, inner sep=1pt] (d) {$d$};
+        \draw[flow] (a)--(na); \draw[flow] (b)--(nb);
+        \draw[flow] (na)--(d); \draw[flow] (nb)--(d);
+        \draw[dashed, gray] (na)--(nb) node[midway, right, font=\tiny] {shared weights};
+      \end{tikzpicture}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{The network learned the scene, not the person}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.5\textwidth}\small
+      Pair accuracy went \emph{up} with training. Retrieval on held-out people
+      went \emph{down}, below an untrained network.
+      \vspace{0.4em}
+
+      \textbf{Why:} positives always share a scene (same track); random
+      negatives usually come from another sequence. Recognising the background
+      is enough to pass, and useless when tracking, where everyone shares it.
+      \vspace{0.4em}
+
+      \textbf{Fix:} negatives from the \emph{same} sequence, positives $\ge 60$
+      frames apart, plus Market-1501's cross-camera pairs. Scored by rank-1/mAP
+      with near-duplicates excluded.
+    \column{0.46\textwidth}
+      \centering\scriptsize
+      \input{../report/table_reid_slides}
+  \end{columns}
+\end{frame}
+
+% ───────────────────────────────────────────── Ben: tracker and challenge (3:00)
+\begin{frame}{Association: online, then offline}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.5\textwidth}\small
+      \textbf{Online, each frame}
+      \begin{enumerate}
+        \item Kalman filter predicts each track's box.
+        \item Hungarian match, score $\ge 0.7$: $\;0.5\,(1-\text{IoU}) + 0.5\,$appearance.
+        \item Tracks matched last frame may take a \emph{low-score} box
+              (0.3--0.7) on overlap alone. Occluded people score low.
+      \end{enumerate}
+    \column{0.46\textwidth}\small
+      \textbf{Offline, once}
+      \begin{itemize}
+        \item \textbf{Stitch} a tracklet that ends to one that starts $\le 60$
+              frames later, only if appearance \emph{and} predicted position
+              \emph{and} size all agree.
+        \item \textbf{Interpolate} gaps up to \TuneGap{} frames. Interpolated
+              boxes are drawn \emph{dashed}.
+      \end{itemize}
+      \vspace{0.2em}
+      {\scriptsize Gates chosen by grid search (\TuneConfigs{} configurations) on held-out sequences only.}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Challenge: the fix that made it worse}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.5\textwidth}\small
+      \textbf{Midterm:} 176 IDs for 54 people. A real bug: a lost track's box
+      froze while the person walked on.
+      \vspace{0.3em}
+
+      Online re-acquisition fixed the count (54 IDs) but ID switches went
+      151 $\to$ \textbf{421}: the tracker passed IDs between strangers.
+      \vspace{0.3em}
+
+      \textbf{Lesson:} splitting one person is cheap; merging two is expensive.
+    \column{0.46\textwidth}\small
+      \begin{block}{What changed in the final design}
+        \begin{itemize}
+          \item Online, only safe steps: Kalman keeps the prediction moving;
+                low-score boxes may \emph{continue} a track, never start one.
+          \item Long-gap re-acquisition moved \emph{offline}, where both
+                tracklets are complete and three gates must agree.
+        \end{itemize}
+      \end{block}
+  \end{columns}
+\end{frame}
+
+% ───────────────────────────────────────────── Sanjana: results (4:00)
+\begin{frame}{Results on held-out sequences}
+  \centering\scriptsize
+  \input{../report/table_ablation}
+  \vspace{0.6em}
+
+  \small
+  IDF1 \IDFOneMid{} $\to$ \textbf{\IDFOneFinal}. Median person \CovMid{} $\to$
+  \textbf{\CovFinal}. People held $\ge 90\%$: \OverNinetyMid{} $\to$
+  \textbf{\OverNinetyFinal}.
+\end{frame}
+
+\begin{frame}{Every person, not just the best one}
+  \centering
+  \slidefigure[0.9\linewidth]{final_coverage.png}\\[0.2em]
+  \small Each bar is one held-out person on screen 100+ frames: share of their
+  frames covered by one ID. Midterm system in grey, final in blue.
+\end{frame}
+
+\begin{frame}{The video: MOT16-\TestSeq, target ID \TargetID}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.58\textwidth}
+      \slidefigure{final_target_strip.png}
+    \column{0.38\textwidth}\small
+      \textbf{Chosen by a rule fixed in advance:} longest final track that
+      passes through an occlusion; checked by eye.
+      \vspace{0.3em}
+
+      \textbf{\TargetFrames} frames, frame \TargetFirst{} to \TargetLast,
+      \textbf{one ID}. \TargetInterp{} boxes interpolated (dashed).
+      \vspace{0.3em}
+
+      Every frame inspected on contact sheets.
+  \end{columns}
+\end{frame}
+
+\begin{frame}[standout]
+  Demo\\[0.5em]
+  {\normalsize MOT16-\TestSeq{} \textperiodcentered{} target ID \TargetID{} \textperiodcentered{} \VideoSeconds\,s}
+\end{frame}
+
+\begin{frame}{Self-evaluation}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.48\textwidth}\small
+      \textbf{Speed} (A100)
+      \begin{itemize}
+        \item Detection: \SecPerFrameFine\,s/frame.
+        \item Tracker + offline stage: \TrackerMsPerFrame\,ms/frame on CPU.
+        \item Laptop CPU detection: \CPUSecPerFrame\,s/frame. Offline, not real-time, by design.
+      \end{itemize}
+      \textbf{Strengths}
+      \begin{itemize}
+        \item The target is held for its whole visit with one ID.
+        \item Every number measured on sequences we never trained on.
+      \end{itemize}
+    \column{0.48\textwidth}\small
+      \textbf{Limitations}
+      \begin{itemize}
+        \item MOTA is \emph{lower} than the midterm (\MOTAMid{} $\to$ \MOTAFinal):
+              interpolation adds boxes that are sometimes wrong. We optimised
+              identity, which the rubric asks for, and say so.
+        \item Detection recall still caps crowded scenes.
+        \item One test target verified by eye, not by ground truth.
+      \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Summary}
+  \begin{itemize}
+    \item Faster R-CNN (fine-tuned heads) + Siamese ResNet-18 + Kalman/Hungarian +
+          offline stitching and interpolation.
+    \item Target on MOT16-\TestSeq{} held with one ID for every frame it appears in.
+    \item Three things we got wrong and fixed: an eager online re-acquisition,
+          a Re-ID metric fooled by duplicates, and a network that learned
+          backgrounds.
+  \end{itemize}
+  \vspace{1em}
+  \centering
+  {\large Questions?}\\[0.3em]
+  {\scriptsize Code: github.com/ben-blake/cs5567-project}
+\end{frame}
+
+\end{document}

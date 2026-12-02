@@ -1,0 +1,79 @@
+\paragraph{1. The specification contradicted itself on crop size.}
+The course material gives four Re-ID input sizes: $16{\times}16$ for
+training, $24{\times}24$ for inference, $30{\times}16$ for retrieved crops, and
+a reference network whose hard-coded \texttt{Linear(128*22*22, ...)} implies
+roughly $102{\times}102$. No size satisfies all four, and at $16{\times}16$
+clothing, the main Re-ID cue, is unresolvable. We adopted $128{\times}64$, the
+Market-1501 normalisation~\cite{zheng2015market}, and replaced the hard-coded
+flatten with adaptive average pooling so that the architecture no longer
+fixes the input size.
+
+\paragraph{2. Re-identification changed nothing at the midterm.}
+With the COCO detector and an IoU-plus-appearance tracker, switching
+appearance off moved MOTA by less than 0.001 on MOT16-02 and ID switches from
+151 to 148. A detection-threshold sweep showed why: lowering the threshold
+from 0.8 to 0.5 raised recall only from 0.40 to 0.51 while false positives
+quadrupled, and false negatives outnumbered identity switches about seventy
+to one. Association had almost nothing left to disambiguate. We concluded the
+tracker, not the embedding, was the bottleneck: it only ever used appearance
+to choose between boxes that already overlapped.
+
+\paragraph{3. A real bug fix made tracking worse.}
+The midterm tracker produced 176 IDs for 54 people. A synthetic test found
+two genuine causes: a missed track's box stayed frozen while the person kept
+walking, and appearance was consulted only for overlapping boxes, so a track
+became unmatchable about four frames after a miss despite \texttt{max\_age=30}.
+Adding motion prediction and appearance-based ``rescue'' produced exactly 54
+IDs, which looked perfect, but ID switches rose from 151 to 421: the tracker
+was passing a few IDs between different people. At 0.40 recall most
+``reappearances'' are people never tracked before, and a 93\%-accurate
+embedding merges strangers often across 600 frames. Merging two people costs
+more than splitting one, so we shipped the fix disabled.
+
+The final design keeps the lesson but changes \emph{when} the decision is
+made. Online, we only add what is safe: a Kalman filter that keeps a lost
+track's prediction moving, and low-score boxes that may continue a track but
+never start one. Re-acquisition across longer gaps moved to the offline stage,
+where both tracklets are complete, appearance is averaged over ten frames
+rather than one, and the motion gate, gap limit and one-successor rule must
+all pass. Table~\ref{tab:ablation} shows the effect of each step separately.
+
+\paragraph{4. A headline number moved without the system changing.}
+An early midterm draft reported 97.2\% as the share of the clip spanned by the
+longest-lived track. Re-running the identical configuration gave 73.0\%,
+while MOTA, MOTP and ID switches reproduced exactly. When tracks fragment,
+\emph{which} fragment is longest varies between runs, and a long track may
+even be several people sharing one ID. We withdrew the number and replaced it
+with coverage anchored to the ground truth (Section~\ref{sec:protocol}),
+which is stable and answers the rubric's actual question.
+
+\paragraph{5. Parallel data loading silently duplicated training pairs.}
+While moving training to a multi-worker GPU setup we found that the Re-ID pair
+sampler used one seeded random generator, which PyTorch copies into every
+data-loader worker. With $N$ workers each batch was drawn $N$ times, so only
+$1/N$ of the stated pairs were distinct; the midterm notebook, with two
+workers, saw half the pairs it claimed. We seeded each worker separately (and
+re-seeded every epoch for training, but not validation) and added a test
+that fails on the old code.
+
+\paragraph{6. The test sequences have no ground truth.}
+The deliverable must be on a test sequence, where nothing can be scored. We
+therefore chose every parameter on held-out \emph{training} sequences, froze
+the configuration, and only then ran it on the test sequence. There, we
+verified the target by eye: the rendering script writes a contact sheet of
+the target crop in every frame, which we inspected in full
+(Section~\ref{sec:video}).
+
+\paragraph{7. Development hardware without a GPU.}
+Our laptops have no CUDA GPU; the detector runs at \CPUSecPerFrame{}\,s per
+frame on the development CPU. We restructured the pipeline so that detection
+and embedding run once per sequence on a Colab GPU and are cached, after
+which every tracker experiment runs on a CPU in seconds.
+
+\paragraph{8. Annotation and tooling traps.}
+MOT16 coordinates are 1-indexed, and classes 7, 8 and 12 look like people but
+are not scored; both are silent if missed, so we wrote tests for them first.
+Separately, an unanchored \texttt{data/} rule in \texttt{.gitignore} excluded
+\texttt{src/mot/data/} from every clone, so the package was incomplete and the
+linter never saw those files; we anchored all directory patterns to the
+repository root.

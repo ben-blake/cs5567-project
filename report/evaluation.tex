@@ -1,0 +1,123 @@
+\subsection{Protocol}
+\label{sec:protocol}
+
+Every number in this section was measured on the three held-out training
+sequences (MOT16-02, 09, 11; 2{,}025 frames), which neither network saw during
+training, using the scripts in the repository; none is estimated. Tracker
+parameters (low-score threshold, interpolation limit, minimum track length,
+stitching threshold) were chosen by a grid search over \TuneConfigs{}
+configurations on the same held-out sequences, ranked by mean IDF1, and then
+frozen. The test sequence was not used for any choice. The ``midterm system''
+row reproduces the midterm configuration (COCO detector, Re-ID trained on random
+pairs, IoU-plus-appearance tracker) on this protocol, so the comparison is like
+for like; its numbers differ slightly from those reported at the midterm, which
+used one sequence and our own CLEAR-MOT code.
+
+\subsection{Detection}
+
+Head fine-tuning took the training loss from \DetLossFirst{} to \DetLossLast{}
+over \DetEpochs{} epochs. On the held-out sequences at our operating threshold
+of 0.7, mean recall rose from \RecallCoco{} to \RecallFine{} and precision went
+from \PrecisionCoco{} to \PrecisionFine{} (Figure~\ref{fig:detection}). The
+improvement is real but modest: the backbone is frozen, and most remaining
+misses are small or heavily occluded people that a frozen COCO backbone barely
+represents.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/final_detection.png}
+\caption{MOT16-09 frame 200 (held out). White: ground truth; blue: detections
+at score $\ge 0.7$. Top, COCO-pretrained; bottom, fine-tuned heads.}
+\label{fig:detection}
+\end{figure}
+
+\subsection{Re-identification}
+
+Table~\ref{tab:reid} scores each branch by pair accuracy on hard held-out
+pairs (negatives from the same sequence, positives $\ge 60$ frames apart) and
+by rank-1 and mAP when each of \ReIDQueries{} held-out crops queries all
+others, excluding same-person crops within 60 frames, which are
+near-duplicates. The naive training regime raised pair accuracy while
+\emph{lowering} retrieval below an untrained network; hard pairs reverse
+that. \ReIDVerdict{}
+
+\begin{table}[t]
+\centering\small
+\caption{Re-ID on held-out identities (\ReIDIdentities{} people).}
+\label{tab:reid}
+\input{table_reid}
+\end{table}
+
+\subsection{Tracking}
+
+Table~\ref{tab:ablation} adds one change at a time, pooled over the held-out
+sequences: MOTA and IDF1 are means over sequences, ID switches are totals, and
+coverage is over the \PeopleLong{} people on screen for at least 100 frames.
+\AblationNarrative{}
+
+\begin{table*}[t]
+\centering\small
+\caption{Ablation on the held-out sequences. Coverage: share of a person's
+frames held by the single predicted ID that covers them most; ``$\ge$90\%'':
+people covered for at least 90\% of their frames. The first row is the
+complete midterm system; the rest use the fine-tuned detector and the final
+Re-ID branch.}
+\label{tab:ablation}
+\input{table_ablation}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.85\linewidth]{figures/final_coverage.png}
+\caption{Per-person coverage on the held-out sequences. Each column is one
+person; dots show the midterm system (orange) and final system (blue).}
+\label{fig:coverage}
+\end{figure*}
+
+\begin{table}[t]
+\centering\small
+\caption{Final system per held-out sequence. ``Best person'': frames held by
+one ID / frames on screen, for the best-tracked person.}
+\label{tab:sequences}
+\input{table_sequences}
+\end{table}
+
+\subsection{The test video}
+\label{sec:video}
+
+\VideoNarrative{}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{figures/final_target_strip.png}
+\caption{MOT16-\TestSeq{} (test), target ID \TargetID{} in red; other tracks in
+grey. Dashed boxes are interpolated through an occlusion.}
+\label{fig:strip}
+\end{figure}
+
+\subsection{Speed and hardware}
+
+On an A100, detection takes \SecPerFrameFine{}\,s per frame at full
+resolution and the Re-ID embeddings a further fraction of that; the tracker and
+offline stage together take \TrackerMsPerFrame{}\,ms per frame on one CPU
+core. On a development laptop CPU the detector takes \CPUSecPerFrame{}\,s per
+frame. The system is offline by design and far from real time on a CPU; on a
+GPU the detector dominates and the whole pipeline runs at roughly
+\PipelineFPS{} frames per second.
+
+\subsection{Limitations}
+
+\begin{itemize}
+\item \textbf{MOTA fell} from \MOTAMid{} to \MOTAFinal{}: interpolation and
+  low-score boxes add correct boxes and some wrong ones, and MOTA counts a
+  wrong box as heavily as a missed one. We optimised identity (IDF1, coverage),
+  which is what the rubric asks for, and we report the cost.
+\item \textbf{Re-ID is weak.} Most stitching decisions are carried by the
+  motion and size gates; appearance prevents some wrong links but rarely
+  decides a correct one alone.
+\item \textbf{Recall caps crowded scenes.} People the detector never finds
+  cannot be tracked; fine-tuning the full backbone is the obvious next step.
+\item \textbf{One test target, checked by eye.} The test sequence has no
+  ground truth; our claim about it rests on the frame-by-frame inspection
+  described above, while the quantitative claims rest on held-out data.
+\end{itemize}
