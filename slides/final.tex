@@ -176,15 +176,20 @@
       \end{itemize}
     \column{0.44\textwidth}
       \centering
-      \begin{tikzpicture}[node distance=0.25cm, font=\scriptsize]
+      \begin{tikzpicture}[node distance=0.3cm, font=\scriptsize]
         \node[io, text width=1.0cm] (a) {crop A};
-        \node[io, text width=1.0cm, below=0.5cm of a] (b) {crop B};
+        \node[io, text width=1.0cm, below=0.9cm of a] (b) {crop B};
         \node[stage, right=of a, text width=1.3cm] (na) {branch};
         \node[stage, right=of b, text width=1.3cm] (nb) {branch};
-        \node[right=0.5cm of $(na)!0.5!(nb)$, draw, circle, inner sep=1pt] (d) {$d$};
-        \draw[flow] (a)--(na); \draw[flow] (b)--(nb);
-        \draw[flow] (na)--(d); \draw[flow] (nb)--(d);
-        \draw[dashed, gray] (na)--(nb) node[midway, right, font=\tiny] {shared weights};
+        \node[draw, circle, inner sep=2pt] (d)
+          at ($(na.east)!0.5!(nb.east) + (1.1cm, 0)$) {$d$};
+        \draw[flow] (a) -- (na);
+        \draw[flow] (b) -- (nb);
+        \draw[flow] (na.east) -| (d);
+        \draw[flow] (nb.east) -| (d);
+        \draw[dashed, gray] (na) -- (nb)
+          node[midway, left, font=\tiny, align=right] {shared\\weights};
+        \node[right=0.15cm of d, font=\tiny, align=left] {distance:\\small = same};
       \end{tikzpicture}
   \end{columns}
 \end{frame}
@@ -252,9 +257,9 @@
     \column{0.46\textwidth}\small
       \begin{block}{What changed in the final design}
         \begin{itemize}
-          \item Online: only matches we are sure of.
-          \item ``Is this the person I lost?'' is decided \emph{offline}, with
-                both tracklets complete and three gates that must agree.
+          \item Online: only sure matches.
+          \item ``Is this who I lost?'' is decided \emph{offline}: both
+                tracklets complete, three gates must agree.
         \end{itemize}
       \end{block}
   \end{columns}
