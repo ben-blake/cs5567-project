@@ -200,3 +200,13 @@ def test_script_explains_missing_embeddings(cached):
     assert "finetuned_reid_test_flip" in done.stderr
     assert "scripts/evaluate_tracking.py" in done.stderr
     assert not (out / "eval").exists()
+
+
+def test_interpolated_stretch_lengths():
+    from types import SimpleNamespace
+
+    from mot.eval.benchmark import _run_lengths
+
+    flags = [False, True, True, False, True, False, True, True, True]
+    rows = [SimpleNamespace(frame=f + 1, interpolated=i) for f, i in enumerate(flags)]
+    assert _run_lengths(rows) == {2: 2, 3: 2, 5: 1, 7: 3, 8: 3, 9: 3}

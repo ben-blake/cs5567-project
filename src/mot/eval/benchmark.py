@@ -243,6 +243,24 @@ def _majority(people: list[int | None]) -> int | None:
     return max(set(known), key=known.count) if known else None
 
 
+#: Gap-length bins, in frames, for the interpolation breakdown.
+GAP_BINS = ((1, 10), (11, 20), (21, 40), (41, 10_000))
+
+
+def _run_lengths(track_rows: list) -> dict[int, int]:
+    """For each interpolated row's frame, the length of its interpolated stretch."""
+    lengths: dict[int, int] = {}
+    run: list[int] = []
+    for row in sorted(track_rows, key=lambda r: r.frame) + [None]:
+        if row is not None and row.interpolated:
+            run.append(int(row.frame))
+            continue
+        for frame in run:
+            lengths[frame] = len(run)
+        run = []
+    return lengths
+
+
 @dataclass
 class InterpolationEvidence:
     """Per-row measurements behind :func:`interpolation_accuracy`.
@@ -259,6 +277,9 @@ class InterpolationEvidence:
     #: interpolated row that could be judged.
     ious: list[float] = field(default_factory=list)
     visibility: list[float] = field(default_factory=list)
+    #: Length of the interpolated stretch each judged row belongs to, aligned
+    #: with ``ious``: a straight line is a better guess across 5 frames than 40.
+    gap_lengths: list[int] = field(default_factory=list)
     #: IoU with the track's person for the detected rows of the same tracks.
     detected_ious: list[float] = field(default_factory=list)
 
@@ -270,6 +291,7 @@ class InterpolationEvidence:
             person_absent=sum(p.person_absent for p in parts),
             ious=[v for p in parts for v in p.ious],
             visibility=[v for p in parts for v in p.visibility],
+            gap_lengths=[v for p in parts for v in p.gap_lengths],
             detected_ious=[v for p in parts for v in p.detected_ious],
         )
 
@@ -296,6 +318,16 @@ class InterpolationEvidence:
             "detected_judged": len(self.detected_ious),
             "detected_hit_rate": hit_rate(self.detected_ious),
             "detected_mean_iou": mean(self.detected_ious),
+            "by_gap": {
+                f"{low}-{high}": {
+                    "judged": len(picked),
+                    "hit_rate": hit_rate(picked),
+                    "mean_iou": mean(picked),
+                }
+                for low, high in GAP_BINS
+                for picked in [[v for v, g in zip(self.ious, self.gap_lengths, strict=True)
+                                if low <= g <= high]]
+            },
         }
 
 
@@ -339,6 +371,7 @@ def interpolation_evidence(
         if person is None:
             evidence.no_person += len(estimated)
             continue
+        runs = _run_lengths(track_rows)
         for row in estimated:
             found = truth(int(row.frame), person)
             if found is None:
@@ -346,6 +379,7 @@ def interpolation_evidence(
                 continue
             evidence.ious.append(overlap(row.box, found[0]))
             evidence.visibility.append(found[1])
+            evidence.gap_lengths.append(runs[int(row.frame)])
         for row in detected:
             found = truth(int(row.frame), person)
             if found is not None:

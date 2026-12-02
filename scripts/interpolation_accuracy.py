@@ -109,6 +109,11 @@ def main() -> None:
     # sequence it came from.
     results["pooled"] = InterpolationEvidence.pooled(evidence).summary()
     print(table_row("pooled", results["pooled"]))
+    print("pooled, by length of the interpolated stretch (frames):")
+    for span, values in results["pooled"]["by_gap"].items():
+        rate = "-" if values["hit_rate"] is None else f"{values['hit_rate']:.3f}"
+        iou = "-" if values["mean_iou"] is None else f"{values['mean_iou']:.3f}"
+        print(f"  {span:>8s}: judged {values['judged']:5d}  hit rate {rate}  mean IoU {iou}")
 
     out = PATHS.outputs / "eval" / f"interpolation_{name}.json"
     out.parent.mkdir(parents=True, exist_ok=True)
