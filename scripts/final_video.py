@@ -186,10 +186,12 @@ def main() -> None:
         print(f"{sequence.name}: {len(by_id)} tracks, {len(run.links)} stitches")
         for tid, rows in ranked:
             interp = sum(r.interpolated for r in rows)
+            low = sum((not r.interpolated) and r.score < 0.7 for r in rows)
             heights = [float(r.box[3] - r.box[1]) for r in rows]
+            occluded = "yes" if interp or low else "no"
             print(f"  id {tid:4d}  frames {rows[0].frame:4d}-{rows[-1].frame:4d}  "
-                  f"boxes {len(rows):4d}  interpolated {interp:3d}  "
-                  f"median height {np.median(heights):5.0f}px")
+                  f"boxes {len(rows):4d}  interpolated {interp:3d}  low-score {low:3d}  "
+                  f"occlusion {occluded:3s}  median height {np.median(heights):5.0f}px")
         return
 
     if args.target is None:
