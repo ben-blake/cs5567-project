@@ -29,7 +29,7 @@
 \tikzset{
   stage/.style={rectangle, rounded corners=2pt, draw=umkcblue, fill=umkcblue!8,
                 text width=1.9cm, align=center, minimum height=1.05cm, font=\scriptsize},
-  offline/.style={stage, draw=accent, fill=accent!12},
+  repair/.style={stage, draw=accent, fill=accent!12},
   io/.style={rectangle, rounded corners=2pt, draw=gray!60, fill=gray!10,
              text width=1.4cm, align=center, minimum height=1.05cm, font=\scriptsize},
   flow/.style={-{Stealth[length=2mm]}, thick, draw=gray!70},
@@ -74,18 +74,27 @@
 \begin{frame}{System design}
   \centering
   \begin{tikzpicture}[node distance=0.32cm]
-    \node[io]                     (f)  {Frames};
-    \node[stage, right=of f]      (d)  {Faster R-CNN\\\textsc{fine-tuned heads}};
-    \node[stage, right=of d]      (e)  {Siamese\\ResNet-18\\\textsc{128-d embedding}};
-    \node[stage, right=of e]      (a)  {Kalman +\\Hungarian\\\textsc{tight gates}};
-    \node[offline, right=of a]    (o)  {Stitch +\\interpolate\\\textsc{offline}};
-    \node[io, right=of o]         (v)  {Video +\\target ID};
-    \draw[flow] (f)--(d); \draw[flow] (d)--(e); \draw[flow] (e)--(a);
-    \draw[flow] (a)--(o); \draw[flow] (o)--(v);
-    \node[below=0.25cm of d, font=\scriptsize, align=center] {\emph{where?}};
-    \node[below=0.25cm of e, font=\scriptsize, align=center] {\emph{what do they\\look like?}};
-    \node[below=0.25cm of a, font=\scriptsize, align=center] {\emph{who is who,\\frame to frame?}};
-    \node[below=0.25cm of o, font=\scriptsize, align=center] {\emph{repair breaks,\\seeing both ends}};
+    \node[io]                        (frames) {Frames};
+    \node[stage, right=of frames]    (detect) {Faster R-CNN\\\textsc{fine-tuned heads}};
+    \node[stage, right=of detect]    (embed)  {Siamese\\ResNet-18\\\textsc{128-d embedding}};
+    \node[stage, right=of embed]     (assoc)  {Kalman +\\Hungarian\\\textsc{tight gates}};
+    \node[repair, right=of assoc]    (fix)    {Stitch +\\interpolate\\\textsc{offline}};
+    \node[io, right=of fix]          (video)  {Video +\\target ID};
+
+    \draw[flow] (frames) -- (detect);
+    \draw[flow] (detect) -- (embed);
+    \draw[flow] (embed)  -- (assoc);
+    \draw[flow] (assoc)  -- (fix);
+    \draw[flow] (fix)    -- (video);
+
+    \node[below=0.25cm of detect, font=\scriptsize, text width=2.1cm, align=center]
+      {\emph{where?}};
+    \node[below=0.25cm of embed, font=\scriptsize, text width=2.1cm, align=center]
+      {\emph{what do they look like?}};
+    \node[below=0.25cm of assoc, font=\scriptsize, text width=2.1cm, align=center]
+      {\emph{who is who, frame to frame?}};
+    \node[below=0.25cm of fix, font=\scriptsize, text width=2.1cm, align=center]
+      {\emph{repair breaks, seeing both ends}};
   \end{tikzpicture}
   \vspace{1.0em}
 

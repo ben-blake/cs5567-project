@@ -112,7 +112,7 @@ per frame, can be re-run and ablated without re-running the networks.
   box/.default=white,
   arr/.style={-{Stealth[length=2.2mm]}, thick},
   lab/.style={above, font=\scriptsize, inner sep=2pt},
-  node distance=1.15cm]
+  node distance=0.92cm]
 \node[box=gray!10] (frames) {Video\\frames};
 \node[box=blue!10, right=of frames] (det) {Faster R-CNN\\ResNet-50-FPN\\{\footnotesize heads fine-tuned}};
 \node[box=blue!10, right=of det] (reid) {Siamese branch\\ResNet-18\\{\footnotesize $128{\times}64$ crop $\to$ 128-d}};
