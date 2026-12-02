@@ -117,3 +117,12 @@ class TestInterpolate:
         t = tracklet(1, [0, 1, 100], 100, [1, 0, 0])
         rows = interpolate(t, max_gap=10)
         assert [r.frame for r in rows] == [0, 1, 100]
+
+
+def test_lost_track_cannot_take_low_score_box():
+    """Only tracks matched last frame take low-score boxes (ByteTrack)."""
+    tracker = Tracker(min_hits=1, appearance_weight=0.0, kalman=True,
+                      high_score_threshold=0.7, low_score_threshold=0.3)
+    tracker.update(walking(0), scores=np.array([0.9]))
+    tracker.update(np.zeros((0, 4), np.float32))           # lost for a frame
+    assert tracker.update(walking(2), scores=np.array([0.4])) == []

@@ -421,9 +421,15 @@ class Tracker:
                 unmatched_high.discard(det_idx)
 
         # Pass 2: low-confidence detections may only continue a track that
-        # pass 1 left unmatched, on overlap alone. Their crops are usually
+        # was matched in the previous frame and that pass 1 left unmatched,
+        # on overlap alone (ByteTrack's rule). A track that has been lost for
+        # a while has a drifting prediction; letting it grab low-score boxes
+        # pulls it onto whoever is nearby. Low-score crops are usually
         # occluded, so they never update the appearance gallery.
-        remaining = [i for i in range(len(self.tracks)) if i not in matched_tracks]
+        remaining = [
+            i for i, t in enumerate(self.tracks)
+            if i not in matched_tracks and t.time_since_update == 0
+        ]
         if remaining and len(low):
             overlap = iou_matrix(self._track_boxes([self.tracks[i] for i in remaining]),
                                  detections[low])
