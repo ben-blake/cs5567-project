@@ -20,12 +20,20 @@ from .data.mot16 import Sequence
 from .detect.cache import SequenceDetections
 from .pipeline import crop_people
 from .reid.siamese import SiameseNetwork, embed_crops
-from .track.offline import StitchConfig, StitchLink, TrackRow, postprocess
+from .track.offline import (
+    StitchConfig,
+    StitchLink,
+    Tracklet,
+    TrackRow,
+    postprocess,
+    tracklets_from_tracks,
+)
 from .track.tracker import FINAL_CONFIG, Tracker
 
 #: Offline-stage settings for the final results and video, chosen together
 #: with ``FINAL_CONFIG`` by ``scripts/tune_tracker.py`` on the held-out
-#: sequences (highest mean IDF1). See docs/RESULTS.md.
+#: sequences: among configurations within 0.005 of the best mean IDF1, the
+#: one with the fewest tracks shared between people. See docs/RESULTS.md.
 FINAL_OFFLINE = dict(
     max_interpolation_gap=40,
     min_length=15,
@@ -81,6 +89,8 @@ class TrackingRun:
     rows: list[TrackRow]                              # after the offline stage
     links: list[StitchLink] = field(default_factory=list)
     tracker_seconds: float = 0.0
+    #: Tracklets as the online tracker left them, before any stitching.
+    tracklets: list[Tracklet] = field(default_factory=list)
 
     def predictions(self) -> dict[int, tuple[np.ndarray, list[int]]]:
         by_frame: dict[int, tuple[list, list]] = {}
@@ -151,4 +161,5 @@ def run_tracker(
         ]
         links = []
     return TrackingRun(online=online, rows=rows, links=links,
-                       tracker_seconds=time.perf_counter() - started if offline else elapsed)
+                       tracker_seconds=time.perf_counter() - started if offline else elapsed,
+                       tracklets=tracklets_from_tracks(tracker.all_confirmed_tracks()))

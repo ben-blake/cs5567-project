@@ -8,7 +8,7 @@ import torch
 from torch.utils.data import DataLoader
 
 from ..config import get_device
-from .siamese import ContrastiveLoss, SiameseNetwork, save_checkpoint
+from .siamese import BatchContrastiveLoss, ContrastiveLoss, SiameseNetwork, save_checkpoint
 
 
 @torch.no_grad()
@@ -130,7 +130,8 @@ def train_reid(
     model.to(device)
 
     criterion = ContrastiveLoss(margin=margin)
-    optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)
+    optimizer = torch.optim.Adam(
+        [p for p in model.parameters() if p.requires_grad], lr=learning_rate)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
 
     history = []
@@ -168,4 +169,58 @@ def train_reid(
         if checkpoint_path:
             save_checkpoint(model, checkpoint_path, epoch=epoch + 1, history=history)
 
+    return history
+
+
+def train_reid_batches(
+    model: SiameseNetwork,
+    loader: DataLoader,
+    epochs: int,
+    batches_per_epoch: int,
+    learning_rate: float = 3e-4,
+    margin: float = 1.0,
+    device: torch.device | None = None,
+    checkpoint_path: str | Path | None = None,
+    evaluate=None,
+) -> list[dict[str, float]]:
+    """Train on identity-balanced batches with the all-pairs contrastive loss.
+
+    ``loader`` yields ``(crops, labels)`` batches, ``epochs * batches_per_epoch``
+    of them in total. ``evaluate``, if given, is called with the model after
+    each epoch and its dict is merged into that epoch's history entry.
+    """
+    device = device or get_device()
+    model.to(device)
+    criterion = BatchContrastiveLoss(margin=margin)
+    optimizer = torch.optim.Adam(
+        [p for p in model.parameters() if p.requires_grad], lr=learning_rate, weight_decay=5e-4)
+    total = epochs * batches_per_epoch
+    scheduler = torch.optim.lr_scheduler.OneCycleLR(
+        optimizer, max_lr=learning_rate, total_steps=total, pct_start=0.1)
+
+    history: list[dict[str, float]] = []
+    running, count = 0.0, 0
+    model.train()
+    for step, (crops, labels) in enumerate(loader, start=1):
+        loss = criterion(model.forward_once(crops.to(device)), labels.to(device))
+        optimizer.zero_grad(set_to_none=True)
+        loss.backward()
+        optimizer.step()
+        scheduler.step()
+        running += float(loss.detach())
+        count += 1
+
+        if step % batches_per_epoch == 0 or step == total:
+            entry = {"epoch": len(history) + 1, "loss": running / max(1, count)}
+            if evaluate is not None:
+                entry.update(evaluate(model))
+                model.train()
+            history.append(entry)
+            print("  ".join(f"{k} {v:.4f}" if isinstance(v, float) else f"{k} {v}"
+                            for k, v in entry.items()), flush=True)
+            running, count = 0.0, 0
+            if checkpoint_path:
+                save_checkpoint(model, checkpoint_path, epoch=entry["epoch"], history=history)
+        if step >= total:
+            break
     return history

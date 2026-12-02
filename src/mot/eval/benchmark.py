@@ -121,6 +121,10 @@ class SequenceReport:
     gt_ids: int
     pred_ids: int
     targets: list[TargetReport]
+    #: Predicted IDs matched for 30+ frames, and how many of those spend more
+    #: than 10% of their matched frames on a second person (a merge).
+    long_tracks: int = 0
+    impure_tracks: int = 0
 
     def summary(self) -> dict:
         data = asdict(self)
@@ -181,7 +185,74 @@ def evaluate(
         gt_ids=int(row["num_unique_objects"]),
         pred_ids=len(pred_ids_seen),
         targets=_target_reports(accumulator.mot_events, visibility),
+        **_track_purity(accumulator.mot_events),
     )
+
+
+def _track_purity(events, min_frames: int = 30, purity: float = 0.9) -> dict[str, int]:
+    """Count predicted IDs that are shared between people."""
+    matched = events[events["Type"].isin(["MATCH", "SWITCH"])]
+    counts = matched.groupby(["HId", "OId"]).size()
+    long_tracks = impure = 0
+    for _, per_person in counts.groupby(level=0):
+        total = int(per_person.sum())
+        if total < min_frames:
+            continue
+        long_tracks += 1
+        impure += int(per_person.max()) / total < purity
+    return {"long_tracks": long_tracks, "impure_tracks": int(impure)}
+
+
+def tracklet_people(
+    sequence: Sequence, tracklets, span: int = 10
+) -> dict[int, tuple[int | None, int | None]]:
+    """The ground-truth person at the start and at the end of each tracklet.
+
+    Taken as the majority over the first and last ``span`` matched frames. A
+    tracklet's two ends can differ when the online tracker let it hop between
+    people, which is why a link is judged on the ends it actually joins rather
+    than on each tracklet's overall majority.
+    """
+    wanted = {int(f) for t in tracklets for f in t.frames}
+    gt = load_ground_truth(sequence, wanted)
+
+    def person(frame: int, box: np.ndarray) -> int | None:
+        gt_boxes, gt_ids, _ = gt.targets.get(frame, (np.zeros((0, 4), np.float32), [], None))
+        if len(gt_boxes) == 0:
+            return None
+        overlap = iou_matrix(box[None, :], gt_boxes)[0]
+        best = int(overlap.argmax())
+        return gt_ids[best] if overlap[best] >= IOU_THRESHOLD else None
+
+    def majority(people: list[int | None]) -> int | None:
+        known = [p for p in people if p is not None]
+        return max(set(known), key=known.count) if known else None
+
+    result = {}
+    for tracklet in tracklets:
+        people = [person(int(f), b) for f, b in zip(tracklet.frames, tracklet.boxes, strict=True)]
+        result[tracklet.track_id] = (majority(people[:span]), majority(people[-span:]))
+    return result
+
+
+def link_precision(sequence: Sequence, tracklets, links) -> dict[str, int]:
+    """Check every stitch against ground truth.
+
+    A link is correct when the person at the end of the earlier tracklet is
+    the person at the start of the later one, wrong when they differ, and
+    unknown when either end is on nobody the benchmark scores (a distractor
+    or a false positive).
+    """
+    people = tracklet_people(sequence, tracklets)
+    outcome = {"correct": 0, "wrong": 0, "unknown": 0}
+    for link in links:
+        a = people.get(link.earlier, (None, None))[1]
+        b = people.get(link.later, (None, None))[0]
+        if a is None or b is None:
+            outcome["unknown"] += 1
+        else:
+            outcome["correct" if a == b else "wrong"] += 1
+    return outcome
 
 
 def _target_reports(events, visibility: dict[tuple[int, int], float]) -> list[TargetReport]:

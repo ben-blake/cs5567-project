@@ -24,25 +24,28 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from mot.config import PATHS, get_device  # noqa: E402
 from mot.data.mot16 import resolve_sequence  # noqa: E402
 from mot.detect.cache import SequenceDetections  # noqa: E402
-from mot.eval.benchmark import detection_quality, evaluate  # noqa: E402
+from mot.eval.benchmark import detection_quality, evaluate, link_precision  # noqa: E402
 from mot.experiment import FINAL_OFFLINE, embed_detections, run_tracker  # noqa: E402
 from mot.reid.siamese import load_checkpoint  # noqa: E402
 from mot.splits import VALIDATION  # noqa: E402
 from mot.track.tracker import FINAL_CONFIG  # noqa: E402
 
 MIDTERM = dict(appearance_weight=0.5)
+ONLINE = dict(use_scores=False, offline=False)
+OFFLINE = dict(offline=True, **FINAL_OFFLINE)
 
-#: name -> (tracker kwargs, run_tracker options). Each rung adds one change.
+#: name -> (tracker kwargs, run_tracker options). The first six are a ladder,
+#: each adding one change; the last two are variants of the final system.
 CONFIGS = {
-    "midterm (IoU only)": (dict(appearance_weight=0.0),
-                           dict(use_scores=False, offline=False)),
-    "midterm (IoU + Re-ID)": (MIDTERM, dict(use_scores=False, offline=False)),
-    "+ Kalman motion": ({**MIDTERM, "kalman": True}, dict(use_scores=False, offline=False)),
-    "+ low-score pass": (FINAL_CONFIG, dict(offline=False)),
-    "+ interpolation": (FINAL_CONFIG, dict(offline=True, enable_stitch=False, **FINAL_OFFLINE)),
-    "+ Re-ID stitching (final)": (FINAL_CONFIG, dict(offline=True, **FINAL_OFFLINE)),
+    "midterm (IoU only)": (dict(appearance_weight=0.0), ONLINE),
+    "midterm (IoU + Re-ID)": (MIDTERM, ONLINE),
+    "+ Kalman motion": ({**MIDTERM, "kalman": True}, ONLINE),
+    "+ tight gates": (FINAL_CONFIG, dict(offline=False)),
+    "+ interpolation": (FINAL_CONFIG, {**OFFLINE, "enable_stitch": False}),
+    "+ Re-ID stitching (final)": (FINAL_CONFIG, OFFLINE),
+    "final + low-score pass": ({**FINAL_CONFIG, "low_score_threshold": 0.5}, OFFLINE),
     "final without Re-ID": ({**FINAL_CONFIG, "appearance_weight": 0.0},
-                            dict(offline=True, enable_stitch=False, **FINAL_OFFLINE)),
+                            {**OFFLINE, "enable_stitch": False}),
 }
 
 
@@ -114,6 +117,7 @@ def main() -> None:
                 **summarise_targets(report),
                 "tracker_seconds": run.tracker_seconds,
                 "links": len(run.links),
+                "link_check": link_precision(sequence, run.tracklets, run.links),
                 "interpolated_rows": int(sum(r.interpolated for r in run.rows)),
                 "rows": len(run.rows),
                 "per_person": [
@@ -126,7 +130,8 @@ def main() -> None:
             print(f"{seq_name} | {name:28s} MOTA {c['mota']:.3f} IDF1 {c['idf1']:.3f} "
                   f"IDSW {c['id_switches']:4d} rec {c['recall']:.3f} "
                   f"median cov {c['median_coverage']:.3f} >=95% {c['people_over_95']}/"
-                  f"{c['people_100plus']}", flush=True)
+                  f"{c['people_100plus']} impure {c['impure_tracks']}/{c['long_tracks']} "
+                  f"links {c['link_check']}", flush=True)
         results["sequences"][seq_name] = entry
 
     out = args.out or PATHS.outputs / "eval" / f"{args.detector}_{reid_name}.json"

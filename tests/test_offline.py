@@ -126,3 +126,13 @@ def test_lost_track_cannot_take_low_score_box():
     tracker.update(walking(0), scores=np.array([0.9]))
     tracker.update(np.zeros((0, 4), np.float32))           # lost for a frame
     assert tracker.update(walking(2), scores=np.array([0.4])) == []
+
+
+def test_stitch_needs_whole_tracklet_agreement():
+    """Matching end frames are not enough if the tracklets differ overall."""
+    a = tracklet(1, range(0, 30), 100, [1, 0, 0])
+    b = tracklet(2, range(40, 70), 100, [0, 1, 0])
+    # b's first ten frames look like a (say, a shared occluder), the rest do not.
+    b.embeddings[:10] = [unit([1, 0, 0])] * 10
+    merged, _ = stitch([a, b])
+    assert len(merged) == 2

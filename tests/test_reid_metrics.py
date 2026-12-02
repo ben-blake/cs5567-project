@@ -53,3 +53,34 @@ def test_near_duplicates_do_not_count(tmp_path):
     result = retrieval_metrics(ColourEmbedder(), identities, to_tensor,
                                device=torch.device("cpu"), junk_window=60)
     assert result["rank1"] == 0.0
+
+
+def test_batch_contrastive_loss_is_zero_when_separated_and_positive_otherwise():
+    from mot.reid.siamese import BatchContrastiveLoss
+
+    loss = BatchContrastiveLoss(margin=1.0)
+    labels = torch.tensor([0, 0, 1, 1])
+    perfect = F.normalize(torch.tensor([[1.0, 0], [1, 0], [-1, 0], [-1, 0]]), dim=1)
+    collapsed = F.normalize(torch.ones(4, 2), dim=1)
+    assert float(loss(perfect, labels)) < 1e-6
+    assert float(loss(collapsed, labels)) > 0.4       # all negatives at distance 0
+
+
+def test_identity_batches_are_single_scene_and_worker_independent(tmp_path):
+    from mot.data.datasets import ReIDIdentityBatches
+
+    identities, groups = {}, {}
+    for identity in range(8):
+        for k in range(3):
+            path = tmp_path / f"{identity}_{k}.png"
+            Image.new("RGB", (8, 16), (identity * 30, 0, 0)).save(path)
+            identities.setdefault(identity, []).append(path)
+        groups[identity] = "A" if identity < 4 else "B"
+    data = ReIDIdentityBatches(identities, groups, to_tensor, batches=6, people=3,
+                               crops_per_person=2, seed=1)
+    for index in range(6):
+        crops, labels = data[index]
+        assert crops.shape[0] == 6 and len(set(labels.tolist())) == 3
+        assert len({groups[i] for i in labels.tolist()}) == 1
+        again, _ = data[index]
+        assert torch.equal(crops, again)                 # a function of the index alone
