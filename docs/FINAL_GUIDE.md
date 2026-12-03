@@ -11,7 +11,7 @@ re-run anything.
 | --- | --- | --- |
 | Source code, no model weights | Done | this repository; `git ls-files` contains no weights |
 | Tracking video, one target, MOT16 **test** sequence | Done, needs uploading | `outputs/final/MOT16-08/MOT16-08_target3_only.mp4` (target only; submit this) and `..._tracking.mp4` (all tracks); not in git |
-| PDF report, >= 4 pages, letter, font <= 11 pt | Done | [report/report.pdf](../report/report.pdf): 7 pages, letter, 10 pt |
+| PDF report, >= 4 pages, letter, font <= 11 pt | Done | [report/report.pdf](../report/report.pdf): 8 pages, letter, 10 pt |
 | Abstract, introduction | Done | report sections Abstract, 1 |
 | Methodology | Done | report section 2 |
 | Challenges and how we solved them | Done | report section 3 |
@@ -53,7 +53,7 @@ numbers, the ablation and the known weaknesses are in [RESULTS.md](RESULTS.md).
    → `notebooks/final.ipynb`
 2. **Runtime → Change runtime type → GPU.** Measured on an A100; a T4 works and
    is slower.
-3. **Runtime → Run all**, then set `TARGET` in section 6 from the printed list.
+3. **Runtime → Run all**, then set `TARGET` in section 8 from the printed list.
 
 | Step | Time on an A100 |
 | --- | --- |

@@ -57,7 +57,7 @@ box on them in every frame they're in, and keep the same ID on them the whole
 way through. What makes it hard is everything happening around them: people
 cross in front of each other, the detector misses frames, and if you're not
 careful the ID jumps to someone else. And a wrong ID is worse than a gap,
-because it quietly tells you the wrong story about who went where.
+because it tells you the wrong story about who went where.
 
 At the midterm, on MOT16-02, our best person kept one ID for about 95% of
 their frames, but the median person only for about 22%. So the goal for the

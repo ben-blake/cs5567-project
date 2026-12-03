@@ -59,7 +59,7 @@
         \item a wrong ID is worse than a gap.
       \end{itemize}
     \column{0.44\textwidth}
-      \begin{alertblock}{At the midterm}
+      \begin{alertblock}{At the midterm (MOT16-02)}
         \small
         Best person held by one ID for \MidBestCov{} of their frames;
         the median person for only \MidMedianCov.\\[0.4em]
@@ -73,7 +73,7 @@
   \begin{tikzpicture}[node distance=0.32cm]
     \node[io]                        (frames) {Frames};
     \node[stage, right=of frames]    (detect) {Faster R-CNN\\\textsc{fine-tuned heads}};
-    \node[stage, right=of detect]    (embed)  {Siamese\\ResNet-18\\\textsc{128-d embedding}};
+    \node[stage, right=of detect]    (embed)  {Siamese\\ResNet-18\\\textsc{128-d}\\\textsc{embedding}};
     \node[stage, right=of embed]     (assoc)  {Kalman +\\Hungarian\\\textsc{tight gates}};
     \node[repair, right=of assoc]    (fix)    {Stitch +\\interpolate\\\textsc{offline}};
     \node[io, right=of fix]          (video)  {Video +\\target ID};
@@ -242,7 +242,7 @@
 \begin{frame}{Challenge: the fix that made it worse}
   \begin{columns}[T,onlytextwidth]
     \column{0.5\textwidth}\small
-      \textbf{Midterm:} 176 IDs for 54 people. A real bug: a lost track's box
+      \textbf{Midterm (MOT16-02):} 176 IDs for 54 people. A real bug: a lost track's box
       froze while the person walked on.
       \vspace{0.3em}
 
@@ -281,7 +281,7 @@
         \ImpureMidTracker{} long tracks shared between people. A lost track's
         prediction drifted for 30 frames and took whatever it landed on.
       \end{alertblock}
-      Tight gates: \textbf{\ImpureGates}.\\[0.3em]
+      Kalman: \ImpureKalman. Tight gates: \textbf{\ImpureGates}.\\[0.3em]
       {\scriptsize Also tried ByteTrack's low-score pass: MOTA \MOTAFinal{} $\to$ \MOTALowPass. Disabled.}
   \end{columns}
 \end{frame}
@@ -356,7 +356,7 @@
         \item Re-ID is weak: rank-1 \RankOneResFinal.
         \item Recall caps crowds: \RecallFinalTwo{} on MOT16-02.
         \item Tuned on the sequences we report: cross-validated IDF1 \CVIDFOne.
-        \item Flip augmentation: better retrieval, worse tracking. Off.
+        \item Flip test-time augmentation: better retrieval, worse tracking. Off.
         \item Test target verified by eye, not ground truth.
       \end{itemize}
   \end{columns}
