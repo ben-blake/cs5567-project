@@ -3,7 +3,7 @@ With the COCO detector and an IoU-plus-appearance tracker, switching
 appearance off moved MOTA by less than 0.001 on MOT16-02 and ID switches from
 151 to 148. A detection-threshold sweep showed part of the reason: lowering
 the threshold from 0.8 to 0.5 raised recall only from 0.40 to 0.51 while false
-positives quadrupled, so most misses were people the detector never found.
+positives nearly quadrupled, so most misses were people the detector never found.
 The other part was the tracker, which used appearance only to choose between
 boxes that already overlapped. In the final system appearance does two jobs it
 did not do before, vetoing online matches and linking tracklets offline, and
@@ -14,7 +14,8 @@ removing it costs \IDFOneFinal{} $\to$ \IDFOneNoReID{} IDF1
 The midterm tracker produced 176 IDs for 54 people. A synthetic test found
 two genuine causes: a missed track's box stayed frozen while the person kept
 walking, and appearance was consulted only for overlapping boxes, so a track
-became unmatchable about four frames after a miss. Adding motion prediction
+stopped matching its own person about four frames after a miss, once they had
+walked out of the frozen box. Adding motion prediction
 and appearance-based ``rescue'' produced exactly 54 IDs, which looked
 perfect, but ID switches rose from 151 to 421: the tracker was passing a few
 IDs between different people. Merging two people costs more than splitting
@@ -54,8 +55,8 @@ shown this, so we built two measures that do (shared tracks and link
 precision, Sections~2.6 and~4.4). They showed that the \emph{online}
 tracker was the main culprit: with the midterm settings, \ImpureMidTracker{}
 long tracks were shared between people, because a lost track stayed
-matchable for 30 frames under loose gates and took whatever detection came
-near it. The Kalman filter reduced this to \ImpureKalman{}. Requiring an
+matchable for 30 frames under loose gates, so anyone who stepped into its
+frozen box could take it over. The Kalman filter reduced this to \ImpureKalman{}. Requiring an
 overlap of \TuneIoU{} with the prediction, an appearance distance of at most
 \TuneGate{}, and dropping lost tracks after \TuneAge{} frames cut it to
 \ImpureGates{}.
@@ -75,9 +76,10 @@ cross-validated IDF1 does not fall.
 The Re-ID pair sampler used one seeded random generator, which PyTorch
 copies into every data-loader worker. With $N$ workers each batch was drawn
 $N$ times, so only $1/N$ of the stated pairs were distinct; the midterm
-notebook, with two workers, saw half the pairs it claimed. Batches are now a
-pure function of a seed and a batch index, independent of the worker count,
-and a test fails on the old code.
+notebook, with two workers, saw half the pairs it claimed. We gave each
+worker its own seed, with a test that fails on the old code; the batch
+sampler used for the final model draws each batch from a seed and the batch
+index, so it is independent of the worker count by construction.
 
 \paragraph{7. A headline number moved without the system changing.}
 An early midterm draft reported 97.2\% as the share of the clip spanned by the
@@ -98,6 +100,6 @@ was verified by eye (Section~\ref{sec:video}).
 \emph{No local GPU.} The detector takes \CPUSecPerFrame{}\,s per frame on our
 laptop CPU, so detection and embedding run once on a Colab GPU and are
 cached, after which every tracker experiment runs on a CPU in seconds.
-\emph{Annotation traps.} MOT16 coordinates are 1-indexed, and classes 7, 8
+\emph{Annotation traps.} MOT16 coordinates are 1-indexed, and classes 2, 7, 8
 and 12 look like people but are not scored; both fail silently, so we wrote
 tests for them first.

@@ -141,7 +141,7 @@ held throughout; most are held for only part of their time on screen.
 \caption{Ablation on the held-out sequences. ``Median cov.'': median share of
 a person's frames held by the single ID that covers them most; ``$\ge$90\%'':
 people covered for at least 90\% of their frames; ``Shared'': tracks of 30+
-frames that spend over 10\% of them on a second person. The first row is the
+frames that spend over 10\% of them on other people. The first row is the
 complete midterm system; all others use the fine-tuned detector and final
 Re-ID network.}
 \label{tab:ablation}
@@ -169,7 +169,7 @@ one ID / frames on screen, for the best-covered person seen 100+ frames.}
 \subsection{The test video}
 \label{sec:video}
 
-We chose MOT16-\TestSeq{}, a static street-level camera with moderate crowd
+We chose MOT16-\TestSeq{}, a static camera on a pedestrian street with moderate crowd
 density and frequent crossings, as representative of the test split. The target rule was fixed beforehand:
 the longest final track that passes through an occlusion, accepted only if
 every frame passes inspection. For inspection the rendering script writes a
@@ -186,7 +186,7 @@ The target is on screen for the whole sequence, frames \TargetFirst{} to
 one. Passers-by hide them twice; the online tracker breaks the track both
 times and the offline stage rejoins it with \TargetStitches{} links (gaps of
 \TargetGaps{} frames). \TargetInterp{} of the \TargetFrames{} boxes are
-interpolated rather than detected, in three stretches within frames
+interpolated rather than detected, in three stretches around frames
 \TargetInterpSpans{}, the last as the target leaves the frame; they are drawn
 dashed and labelled in the video (Figure~\ref{fig:strip}). The submitted
 video shows the target alone. The same script can also render the same run
@@ -199,7 +199,7 @@ of \InterpJudged{} interpolated boxes overlap that person with
 IoU~$\ge 0.5$ (their mean annotated visibility is \InterpVisibility{}, so
 these are genuine occlusions), against \InterpDetHit{} for the same tracks'
 detected boxes. The scene matters more than the gap length: \InterpHitNine{}
-on MOT16-09, the held-out sequence most like MOT16-08, but \InterpHitTwo{} on
+on MOT16-09 but \InterpHitTwo{} on
 the crowded MOT16-02; by gap length, \InterpHitShort{}, \InterpHitMid{} and
 \InterpHitLong{} for gaps of 1--10, 11--20 and 21--40 frames. The dashed boxes
 are estimates, right more often than not, and we present them as such. In the
@@ -209,8 +209,8 @@ test video the target reappears where each dashed stretch ends.
 \centering
 \includegraphics[width=\linewidth]{figures/final_target_strip.png}
 \caption{MOT16-\TestSeq{} (test), target ID \TargetID{} in red, other tracks
-in grey, at frames 36, 59, 438 and 477 (before, during and after each
-occlusion). Dashed boxes are interpolated through an occlusion.}
+in grey, at frames 36 (before the first occlusion), 59 (during it), 438 (during
+the second) and 477 (after it). Dashed boxes are interpolated through an occlusion.}
 \label{fig:strip}
 \end{figure}
 
@@ -231,7 +231,8 @@ higher frame rate.
 \begin{itemize}
 \item \textbf{Identity merges remain.} \ImpureFinal{} long tracks are shared
   between people and \LinksWrong{} of \LinksKnown{} checkable links are wrong.
-  An ambiguity margin halves this, at a cost in IDF1.
+  An ambiguity margin cuts shared tracks to \MarginShared{} and wrong links
+  to \MarginLinksWrong{}, at a cost in IDF1.
 \item \textbf{Re-ID is weak.} Rank-1 \RankOneResFinal{} on held-out people. A
   stronger embedding is the most direct route to safer stitching.
 \item \textbf{Recall caps crowded scenes.} People the detector never finds
