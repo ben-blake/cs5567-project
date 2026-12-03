@@ -2,11 +2,17 @@
 
 ## Ben (0:00 to 3:15)
 
-**Title.** Hi, we're Group 4. Our project is tracking a single pedestrian
+### Title slide
+
+Hi, we're Group 4. Our project is tracking a single pedestrian
 through a MOT16 test video, and I'll start by explaining what that actually
 asks of us.
 
-**1. The task.** The task sounds simple. Pick one person in the video, put a
+---
+
+### Slide 1: The task
+
+The task sounds simple. Pick one person in the video, put a
 box on them in every frame they're in, and keep the same ID on them the whole
 way through. What makes it hard is everything happening around them: people
 cross in front of each other, the detector misses frames, and if you're not
@@ -18,7 +24,11 @@ their frames, but the median person only for about 22%. So the goal for the
 final was clear: one target, every frame, one ID, and without cheating our
 way there.
 
-**2. System design.** The pipeline has four stages. Faster R-CNN finds the
+---
+
+### Slide 2: System design
+
+The pipeline has four stages. Faster R-CNN finds the
 people. A Siamese network turns each person crop into an appearance vector.
 An online tracker links detections frame to frame. And the new part is an
 offline stage at the end that repairs broken tracks once the whole video has
@@ -30,7 +40,11 @@ seconds on a laptop. That's what let us try hundreds of configurations.
 Second, the course frames this as video analysis, not live tracking. The
 whole clip exists before we answer, so we can use hindsight to fix identity.
 
-**3. Detection.** The detector is Faster R-CNN with a ResNet-50 and FPN
+---
+
+### Slide 3: Detection
+
+The detector is Faster R-CNN with a ResNet-50 and FPN
 backbone, pretrained on COCO. The FPN matters here because a lot of
 pedestrians are small and far away. Following the assignment's few-shot
 setup, we froze the backbone and trained only the region proposal network
@@ -44,11 +58,15 @@ On sequences we never trained on, precision went from
 precise, but it still misses small, hidden people, and that limit comes back
 later.
 
-Geethika will take you through the data.
+> **Hand-off:** Geethika will take you through the data.
+
+---
 
 ## Geethika (3:15 to 4:30)
 
-**4. Data and splits.** MOT16 has seven training sequences with ground truth
+### Slide 4: Data and splits
+
+MOT16 has seven training sequences with ground truth
 and seven test sequences without. We split the training set three ways. Four
 sequences, 04, 05, 10 and 13, train the detector and the Re-ID network.
 Three, 02, 09 and 11, are held out from all training, and every number in
@@ -68,11 +86,15 @@ So with two workers, every training pair was drawn twice, and the midterm
 model saw half the data we thought it did. It's fixed, and there's a test
 that fails on the old code.
 
-Tina's going to talk about re-identification.
+> **Hand-off:** Tina's going to talk about re-identification.
+
+---
 
 ## Tina (4:30 to 6:30)
 
-**5. Siamese network.** Re-identification answers one question: are these
+### Slide 5: Siamese network
+
+Re-identification answers one question: are these
 two crops the same person? A classifier can't do that here, because new
 people keep walking into the scene. So instead we learn a similarity. One
 network is applied to both crops, each crop becomes a 128-dimensional unit
@@ -81,7 +103,11 @@ everyone else apart. For the final version we used an ImageNet-pretrained
 ResNet-18 with its last stride removed, so it keeps more spatial detail. The
 midterm's small CNN is our baseline.
 
-**6. The network learned the scene.** This was our most instructive failure.
+---
+
+### Slide 6: The network learned the scene
+
+This was our most instructive failure.
 As we trained, pair accuracy went up, but retrieval on new people went
 *down*, below an untrained network. The
 reason is the training pairs. A positive pair is two crops from the same
@@ -100,11 +126,15 @@ cameras. That's the only version that clearly beats
 an untrained network, mostly in mAP. It's still the weakest part of the
 system, and we say so.
 
-Back to Ben for the tracker.
+> **Hand-off:** Back to Ben for the tracker.
+
+---
 
 ## Ben (6:30 to 9:45)
 
-**7. Association.** Online, frame by frame, the tracker is deliberately
+### Slide 7: Association
+
+Online, frame by frame, the tracker is deliberately
 cautious. A Kalman filter predicts where each track should be. The Hungarian
 algorithm matches detections to tracks using half overlap, half appearance.
 But a match only counts if the boxes overlap by at least 0.6 *and* the
@@ -119,7 +149,11 @@ lost-track lifetime, the stitching threshold and the low-score pass, came
 from a search over 288 configurations on the held-out sequences. The rest we
 set by hand.
 
-**8. The fix that made it worse.** Why so cautious online? Because of the
+---
+
+### Slide 8: The fix that made it worse
+
+Why so cautious online? Because of the
 midterm. On MOT16-02 we had 176 IDs for 54 people, and there was a real bug:
 when a track lost its person, the box froze while they kept walking. We fixed
 it, and got exactly 54 IDs, which looked perfect. But ID switches went from
@@ -128,7 +162,11 @@ lesson: splitting one person into two IDs is cheap, but merging two people
 under one ID is expensive. So the risky question, "is this the person I
 lost?", now gets answered offline, with both sides of the gap in view.
 
-**9. The video showed what the metric hid.** This is the challenge I'd most
+---
+
+### Slide 9: The video showed what the metric hid
+
+This is the challenge I'd most
 like you to remember. Our first version of the final tracker improved IDF1,
 so we rendered the test video and checked it frame by frame. The first target
 our selection rule picked walked into shade where we couldn't verify the box.
@@ -144,11 +182,15 @@ and the tight gates on the last slide brought it down to 9. We also tried
 ByteTrack's low-score pass, which is a published improvement, and with our
 detector it made MOTA worse, so it's off.
 
-Sanjana will show the results.
+> **Hand-off:** Sanjana will show the results.
+
+---
 
 ## Sanjana (9:45 to 14:00)
 
-**10. Results.** This table adds one change per row, all on the held-out
+### Slide 10: Results
+
+This table adds one change per row, all on the held-out
 sequences, averaged over the three. IDF1 is the metric to watch: it measures
 how often a box carries the right person's identity. Compared with the
 midterm system, IDF1 goes from 0.46 to 0.63, MOTA from 0.44 to 0.55, and the
@@ -161,13 +203,21 @@ One caveat. We chose our settings on these same three sequences, so we also
 cross-validated: tune on two, test on the third. That gives IDF1 0.61, which
 is the fairer number, and it's still well above the midterm.
 
-**11. Every person.** Each column here is one person. Orange is the midterm
+---
+
+### Slide 11: Every person
+
+Each column here is one person. Orange is the midterm
 system, blue is the final one. The improvement is spread across many people,
 not one lucky track. A few people are held almost the whole way. On each
 sequence, our best person keeps one ID for all but three of their frames.
 But most people are held for only part of their time on screen.
 
-**12. The video.** For the video we used MOT16-08, a test sequence: a static
+---
+
+### Slide 12: The video
+
+For the video we used MOT16-08, a test sequence: a static
 street camera with people crossing all the time. We fixed the rule before
 looking: take the longest track that goes through an occlusion, and keep it
 only if every frame passes inspection. Target 3 passed. It has one ID in all
@@ -179,7 +229,9 @@ person, ranging from 49% to 85% by sequence.
 
 ---
 
-**Demo.** *Switch to `MOT16-08_target3_only.mp4`. Play it through once
+### Demo
+
+*Switch to `MOT16-08_target3_only.mp4`. Play it through once
 without talking, 21 seconds. Then go back and pause twice.*
 
 - *At about 0:02 (frame 59):* "Here a man walks right in front of them. The
@@ -192,7 +244,9 @@ without talking, 21 seconds. Then go back and pause twice.*
 
 ---
 
-**13. Self-evaluation.** On speed: on an A100 GPU, detection takes 53
+### Slide 13: Self-evaluation
+
+On speed: on an A100 GPU, detection takes 53
 milliseconds a frame, Re-ID 26, and the tracker about 2, so about 12 frames
 per second end to end. On a laptop CPU, detection alone takes almost three
 seconds a frame. It's offline by design anyway, since the stitching needs the
@@ -209,11 +263,15 @@ sequences we report, which is why we quote the cross-validated 0.61. Flipping
 images at test time improved retrieval but not tracking, so it's off. And the
 test target is checked by eye, because the test set has no ground truth.
 
-Ben's going to wrap up.
+> **Hand-off:** Ben's going to wrap up.
+
+---
 
 ## Ben (14:00 to 14:30)
 
-**14. Summary.** So, to recap: a fine-tuned detector, a Siamese ResNet-18, a
+### Slide 14: Summary
+
+So, to recap: a fine-tuned detector, a Siamese ResNet-18, a
 cautious Kalman and Hungarian tracker, and an offline step that repairs
 identity with hindsight. On the test video the target keeps one ID in every
 frame. The thing that moved us forward most in this project was learning to measure the
