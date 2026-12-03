@@ -1,18 +1,5 @@
 # Final presentation: speaker notes
 
-**Before the talk.** Copy these two files from `outputs/final/MOT16-08/` onto
-the presenting laptop:
-
-- `MOT16-08_target3_only.mp4`: the one you play. Only the target is drawn.
-- `MOT16-08_target3_tracking.mp4`: the backup, with every other track in grey.
-  Keep it open in case someone asks about the other people.
-
-Don't use the files in `slides/figures/`. Those are the midterm clips.
-Open the target-only video in VLC or QuickTime before you start, and don't
-stream anything.
-
----
-
 ## Ben (0:00 to 3:15)
 
 **Title.** Hi, we're Group 4. Our project is tracking a single pedestrian
