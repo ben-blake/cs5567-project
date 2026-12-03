@@ -52,7 +52,7 @@ on 3,291 frames from four sequences for four epochs. One detail that helped:
 the new two-class head starts from COCO's own person classifier, so training
 begins from a detector that already works.
 
-*Point at the table.* On sequences we never trained on, precision went from
+On sequences we never trained on, precision went from
 0.78 to 0.86, but recall barely moved, from 0.60 to 0.62. So it got more
 precise, but it still misses small, hidden people, and that limit comes back
 later.
@@ -74,7 +74,7 @@ person being partly blocked. We don't flip vertically, because pedestrians
 are always upright. The annotation traps from the midterm still apply: boxes
 are 1-indexed, and some classes look like people but aren't scored.
 
-*Point at the box.* We also found a bug this round. The Re-ID sampler used a
+We also found a bug this round. The Re-ID sampler used a
 single random generator, and PyTorch copies it into every data-loader worker.
 So with two workers, every training pair was drawn twice, and the midterm
 model saw half the data we thought it did. It's fixed, and there's a test
@@ -95,7 +95,7 @@ midterm's small CNN is our baseline.
 
 **6. The network learned the scene.** This was our most instructive failure.
 As we trained, pair accuracy went up, but retrieval on new people went
-*down*, below an untrained network. *Point at the random-pairs rows.* The
+*down*, below an untrained network. The
 reason is the training pairs. A positive pair is two crops from the same
 track, so it's always the same street. A random negative usually comes from a
 different video, so a different street. The network learned to recognise
@@ -108,7 +108,7 @@ near-duplicates. We exclude them now.
 
 The fix was to build every training batch from 16 people in one scene and use
 every pair in the batch, plus Market-1501 for people seen from different
-cameras. *Point at the last row.* That's the only version that clearly beats
+cameras. That's the only version that clearly beats
 an untrained network, mostly in mAP. It's still the weakest part of the
 system, and we say so.
 
@@ -163,7 +163,7 @@ sequences, averaged over the three. IDF1 is the metric to watch: it measures
 how often a box carries the right person's identity. Compared with the
 midterm system, IDF1 goes from 0.46 to 0.63, MOTA from 0.44 to 0.55, and the
 number of people we hold for at least 90% of their time goes from 7 to 20,
-out of 94. *Point at the last column.* The tight gates drive the shared
+out of 94. The tight gates drive the shared
 tracks down, and stitching pushes some back up. That's the price of
 stitching.
 
@@ -187,6 +187,8 @@ target is blocked twice, and both times the offline step rejoins the track.
 those: on held-out data, 56% land on the hidden person, and 85% on the scene
 most like this one.
 
+---
+
 **Demo.** *Switch to `MOT16-08_target3_only.mp4`. Play it through once
 without talking, 21 seconds. Then go back and pause twice.*
 
@@ -198,7 +200,9 @@ without talking, 21 seconds. Then go back and pause twice.*
 
 *The strip on slide 12 shows these same two moments if the video won't play.*
 
-**13. Self-evaluation.** On speed: on an A100, detection takes 53
+---
+
+**13. Self-evaluation.** On speed: on an A100 GPU, detection takes 53
 milliseconds a frame, Re-ID 26, and the tracker about 2, so about 12 frames
 per second end to end. On a laptop CPU, detection alone takes almost three
 seconds a frame. It's offline by design anyway, since the stitching needs the
@@ -222,10 +226,9 @@ Ben's going to wrap up.
 **14. Summary.** So, to recap: a fine-tuned detector, a Siamese ResNet-18, a
 cautious Kalman and Hungarian tracker, and an offline step that repairs
 identity with hindsight. On the test video the target keeps one ID in every
-frame. And honestly, the thing that moved us forward most was measuring the
+frame. The thing that moved us forward most in this project was learning to measure the
 right failure. A rising metric was hiding merged identities, and a rising
-accuracy was hiding a network that had learned backgrounds. Thanks, and we're
-happy to take questions.
+accuracy was hiding a network that had learned backgrounds. Thank you for listening.
 
 ---
 
