@@ -1,38 +1,5 @@
 # Final presentation: speaker notes
 
-About 15 minutes: 14:30 of talk including the video, then questions. Four
-speakers, one laptop.
-
-**How to use these notes.** This is what to say, written the way you'd say it.
-Don't read it word for word. Learn the bold points and the numbers, and say
-the rest in your own words. Every number here matches the slides, and the
-slides are generated from our measured results. If anything ever disagrees,
-**the slide is right**.
-
-| # | Slide | Speaker | Time | Running |
-| --- | --- | --- | --- | --- |
-| – | Title | Ben | 0:15 | 0:15 |
-| 1 | The task | Ben | 1:00 | 1:15 |
-| 2 | System design | Ben | 1:00 | 2:15 |
-| 3 | Detection: Faster R-CNN, fine-tuned | Ben | 1:00 | 3:15 |
-| 4 | Data, splits, and honest evaluation | Geethika | 1:15 | 4:30 |
-| 5 | Re-identification: a Siamese network | Tina | 0:45 | 5:15 |
-| 6 | Challenge: the network learned the scene | Tina | 1:15 | 6:30 |
-| 7 | Association: online, then offline | Ben | 1:00 | 7:30 |
-| 8 | Challenge: the fix that made it worse | Ben | 1:00 | 8:30 |
-| 9 | Challenge: the video showed what the metric hid | Ben | 1:15 | 9:45 |
-| 10 | Results on held-out sequences | Sanjana | 1:00 | 10:45 |
-| 11 | Every person, not just the best one | Sanjana | 0:30 | 11:15 |
-| 12 | The video | Sanjana | 0:45 | 12:00 |
-| – | Demo (21 s video, two pauses) | Sanjana | 0:45 | 12:45 |
-| 13 | Self-evaluation | Sanjana | 1:15 | 14:00 |
-| 14 | Summary, questions | Ben | 0:30 | 14:30 |
-
-**If you're running long,** cut slide 11 and shorten slide 5 to two sentences.
-Don't cut the demo or slides 6, 8 and 9. Those carry the result and the
-judgement. **If you're running short,** slow down on slides 9 and 10; they
-reward the extra time.
-
 **Before the talk.** Copy these two files from `outputs/final/MOT16-08/` onto
 the presenting laptop:
 
