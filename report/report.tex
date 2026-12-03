@@ -40,8 +40,9 @@ contrastive loss on MOT16 and Market-1501 crops, embeds each box; a Hungarian
 tracker with a Kalman motion model links boxes frame to frame under tight
 overlap and appearance gates; and an offline stage joins broken tracklets by
 appearance and motion and fills short gaps by interpolation. On three held-out
-MOT16 training sequences the final system raises IDF1 from \IDFOneMid{} (our
-midterm system) to \IDFOneFinal{} and MOTA from \MOTAMid{} to \MOTAFinal{},
+MOT16 training sequences (means over the three) the final system raises IDF1
+from \IDFOneMid{} (our midterm system) to \IDFOneFinal{} and MOTA from
+\MOTAMid{} to \MOTAFinal{},
 and the number of people held by one ID for at least 90\% of their frames from
 \OverNinetyMid{} to \OverNinetyFinal{} of \PeopleLong{}. On the
 MOT16-\TestSeq{} test sequence the chosen target keeps a single ID and a box
@@ -141,7 +142,8 @@ outputs are cached; the online tracker and offline stage run on the cache.}
 Faster R-CNN~\cite{ren2015faster} extends R-CNN~\cite{girshick2014rich} and
 Fast R-CNN~\cite{girshick2015fast} by generating region proposals inside the
 network with a Region Proposal Network (RPN) that shares the convolutional
-backbone with the detection head, so each image is processed once. We use
+backbone with the detection head, so proposals no longer need a separate,
+slow external method. We use
 torchvision's implementation with a ResNet-50~\cite{he2016resnet} backbone and
 a Feature Pyramid Network~\cite{lin2017fpn}, pretrained on
 COCO~\cite{lin2014coco}. The FPN matters here: distant pedestrians are small,
@@ -188,7 +190,7 @@ sequence, or Market-1501), four crops each, with the loss applied to every
 pair in the batch. Positives are averaged, and negatives are averaged over
 those still inside the margin. Because all 16 people share a scene, no
 negative pair can be separated by its background. Training data are crops
-cut from the ground truth of the MOT16 training split plus the Market-1501
+cut from the ground truth of our four MOT16 training sequences plus the Market-1501
 training identities, with random crops, flips, colour jitter and random
 erasing~\cite{zhong2020random} to simulate occlusion.
 
@@ -198,8 +200,8 @@ Each live track keeps its box, a Kalman filter, and a gallery of its last 30
 appearance embeddings. For each new frame:
 \begin{enumerate}
 \item \textbf{Predict.} A constant-velocity Kalman filter~\cite{kalman1960}
-  over box centre, aspect ratio and height, with noise proportional to box
-  height as in SORT and Deep SORT~\cite{bewley2016sort,wojke2017deepsort},
+  over box centre, aspect ratio and height, as in SORT~\cite{bewley2016sort},
+  with noise proportional to box height as in Deep SORT~\cite{wojke2017deepsort},
   predicts where each track should be.
 \item \textbf{Match.} Detections with score $\ge 0.7$ are matched to
   tracks by the Hungarian algorithm~\cite{kuhn1955hungarian} on the cost
@@ -214,8 +216,9 @@ appearance embeddings. For each new frame:
   confirmed after three hits. An unmatched track stays matchable for only
   \TuneAge{} frames; anything longer is left to the offline stage.
 \end{enumerate}
-We also implemented ByteTrack's second pass~\cite{zhang2022bytetrack}, in
-which tracks left unmatched may take a low-score detection (0.5--0.7) on
+We also implemented a second pass in the style of
+ByteTrack~\cite{zhang2022bytetrack}, in which tracks left unmatched may take a
+low-score detection (0.5--0.7, a higher floor than ByteTrack's own 0.1) on
 overlap alone. It is disabled in the final configuration because it lowered
 both IDF1 and MOTA (Table~\ref{tab:ablation}).
 

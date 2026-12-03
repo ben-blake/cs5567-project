@@ -3,7 +3,9 @@
 
 Every number in this section was measured on the three held-out training
 sequences (MOT16-02, 09, 11; 2{,}025 frames), which neither network saw during
-training, using the scripts in the repository; none is estimated. The
+training, using the scripts in the repository; none is estimated. (The one
+exception is the laptop CPU timing in Section~4.6, read from the log of a
+detection run rather than from the saved results.) The
 ``midterm system'' row reproduces the midterm configuration (COCO detector,
 small Re-ID network trained on random pairs, IoU-plus-appearance tracker) under
 this protocol, so the comparison is like for like. Its numbers differ from
@@ -18,7 +20,8 @@ fewest shared tracks. \emph{The search used the same held-out sequences we
 report on}, so the final row of Table~\ref{tab:ablation} is optimistic by
 whatever the search over-fitted. We measured by how much: choosing with the
 same rule on two of the three sequences and scoring on the third
-(leave-one-sequence-out) gives mean IDF1 \CVIDFOne{} and MOTA \CVMOTA{},
+(leave-one-sequence-out, over the same five-parameter grid) gives mean IDF1
+\CVIDFOne{} and MOTA \CVMOTA{},
 against \IDFOneFinal{} and \MOTAFinal{} in-sample, with \CVShared{} long
 tracks shared. The cross-validated figures are the fairer estimate for new
 footage, and they remain well above the midterm system's \IDFOneMid{} and
@@ -118,10 +121,10 @@ links \LinksWrong{} $\to$ \MarginLinksWrong{}), cuts shared tracks to
 \MarginShared{} and raises MOTA to \MarginMOTA{}, but lowers IDF1 to
 \MarginIDF{}, because it refuses many correct links too; a 0.1 margin reaches
 \WideMarginPrecision{} precision at IDF1 \WideMarginIDF{}. Optimal (Hungarian)
-instead of greedy assignment changes little (IDF1 \HungarianIDF{}). Chosen by
-our rule on two sequences, the safeguards scored IDF1 \StitchCVIDF{} on the
-third, below the \IDFOneFinal{} of keeping the shipped settings, so they ship
-disabled. The trade-off is real, though: where one merged identity is worse
+instead of greedy assignment changes little (IDF1 \HungarianIDF{}). When the
+stitching settings are chosen by our rule on two sequences, no fold picks a
+margin, and the cross-validated IDF1 is \StitchCVIDF{}. There is no evidence
+that the safeguards help identity, so they ship disabled. The trade-off is real, though: where one merged identity is worse
 than several broken ones, a margin is the better choice.
 
 Figure~\ref{fig:coverage} shows the gain is broad rather than confined to a
@@ -173,19 +176,21 @@ every frame passes inspection. For inspection the rendering script writes a
 contact sheet of the target's crop in every frame. Under an earlier
 configuration this procedure rejected its first two candidates
 (Section~\ref{sec:challenges}, item 4), which is what led to the tight gates.
-Under the final configuration the rule selects track \TargetID{}, and all
-\TargetFrames{} crops show the same person: grey hooded top, blue shoulder
-bag, black trousers with a white stripe.
+Under the final configuration the rule selects track \TargetID{}. Every crop
+in which the target is visible shows the same person: grey hooded top, blue
+shoulder bag, black trousers with a white stripe. While they are hidden
+behind a passer-by, the box marks their estimated position instead.
 
 The target is on screen for the whole sequence, frames \TargetFirst{} to
 \TargetLast{} (\VideoSeconds{}\,s), and has a box with the same ID in every
 one. Passers-by hide them twice; the online tracker breaks the track both
 times and the offline stage rejoins it with \TargetStitches{} links (gaps of
 \TargetGaps{} frames). \TargetInterp{} of the \TargetFrames{} boxes are
-interpolated rather than detected (frames \TargetInterpSpans{}); they are
-drawn dashed and labelled in the video (Figure~\ref{fig:strip}). We supply
-the video twice, from the same run: the target alone, which is the
-deliverable, and with every other track in grey.
+interpolated rather than detected, in three stretches within frames
+\TargetInterpSpans{}, the last as the target leaves the frame; they are drawn
+dashed and labelled in the video (Figure~\ref{fig:strip}). The submitted
+video shows the target alone. The same script can also render the same run
+with every other track in grey.
 
 There is no ground truth for this sequence, so the claim rests on our
 inspection, not on a metric. How far can the dashed boxes be trusted? On the
@@ -204,13 +209,15 @@ test video the target reappears where each dashed stretch ends.
 \centering
 \includegraphics[width=\linewidth]{figures/final_target_strip.png}
 \caption{MOT16-\TestSeq{} (test), target ID \TargetID{} in red, other tracks
-in grey. Dashed boxes are interpolated through an occlusion.}
+in grey, at frames 36, 59, 438 and 477 (before, during and after each
+occlusion). Dashed boxes are interpolated through an occlusion.}
 \label{fig:strip}
 \end{figure}
 
 \subsection{Speed and hardware}
 
-On the \GPUName{} at full $1920{\times}1080$ resolution (\SpeedSequence{}),
+On the \GPUName{}, with $1920{\times}1080$ input frames (\SpeedSequence{};
+torchvision resizes them internally),
 detection takes \DetectMsPerFrame{}\,ms per frame, Re-ID embedding
 \EmbedMsPerFrame{}\,ms, and the tracker with its offline stage
 \TrackerMsPerFrame{}\,ms on one CPU core: \PipelineFPS{} frames per second

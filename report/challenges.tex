@@ -51,12 +51,14 @@ where we could not confirm the box was still on them. The second was
 stitch that had passed its appearance gate, the other was the online tracker
 giving a man's track to a woman who walked in front of him. IDF1 had not
 shown this, so we built two measures that do (shared tracks and link
-precision, Section~\ref{sec:protocol}). They showed that the \emph{online}
-tracker was the main culprit: \ImpureMidTracker{} long tracks were shared
-between people. A lost track's prediction drifted for up to 30 frames and
-took whatever detection it landed on. Requiring an overlap of \TuneIoU{}
-with the prediction, an appearance distance of at most \TuneGate{}, and
-dropping lost tracks after \TuneAge{} frames cut this to \ImpureGates{}.
+precision, Sections~2.6 and~4.4). They showed that the \emph{online}
+tracker was the main culprit: with the midterm settings, \ImpureMidTracker{}
+long tracks were shared between people, because a lost track stayed
+matchable for 30 frames under loose gates and took whatever detection came
+near it. The Kalman filter reduced this to \ImpureKalman{}. Requiring an
+overlap of \TuneIoU{} with the prediction, an appearance distance of at most
+\TuneGate{}, and dropping lost tracks after \TuneAge{} frames cut it to
+\ImpureGates{}.
 
 \paragraph{5. Published improvements that did not transfer.}
 ByteTrack's low-score second pass~\cite{zhang2022bytetrack} is designed to

@@ -12,8 +12,8 @@ Group 4.
 | Deliverable | Where |
 | --- | --- |
 | Source code (no weights) | this repository |
-| Tracking video: MOT16-08 (test), target ID 3, all 625 frames | not committed (generated video is gitignored); `scripts/final_video.py --target 3 --target-only` for the target alone, without the flag for all tracks; see [docs/RESULTS.md](docs/RESULTS.md#final-video) |
-| Report (PDF, US letter, 10 pt, 7 pages) | [report/report.pdf](report/report.pdf), LaTeX source in [report/](report/) |
+| Tracking video: MOT16-08 (test), target ID 3, all 625 frames | not committed (only the two midterm demo clips are tracked); `scripts/final_video.py --target 3 --target-only` for the target alone, without the flag for all tracks; see [docs/RESULTS.md](docs/RESULTS.md#final-video) |
+| Report (PDF, US letter, 10 pt, 8 pages) | [report/report.pdf](report/report.pdf), LaTeX source in [report/](report/) |
 | Final presentation | [slides/final.pdf](slides/final.pdf), speaker notes and Q&A in [slides/FINAL_NOTES.md](slides/FINAL_NOTES.md) |
 
 ## How it works
@@ -79,7 +79,9 @@ No weights are committed (the assignment forbids it; the detector alone is
 ## Reproducing the results
 
 The simplest path is the notebook: open `notebooks/final.ipynb` in Colab, choose a
-GPU runtime, and run all cells. It runs the steps below in order.
+GPU runtime, and run all cells. It runs the steps below in order, plus the
+ablation models and checks the report also uses; the commands below cover the
+final system only.
 
 ```bash
 # 1. Data: MOT16 (1.9 GB) and Market-1501 (150 MB)
