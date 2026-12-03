@@ -69,7 +69,7 @@ What this says:
 
 ### How good are the stitches?
 
-Every stitch on the held-out sequences was checked against ground truth: is the
+Every stitch on the held-out sequences that can be judged was checked against ground truth: is the
 person under the end of the earlier tracklet the person under the start of the
 later one?
 
@@ -169,7 +169,7 @@ truth shows the occluded person (`scripts/interpolation_accuracy.py`):
 | --- | --- | --- |
 | Pooled | 3,299 judged | **56%** (detected boxes on the same tracks: 89%) |
 | MOT16-02 (crowded) | | 49% |
-| MOT16-09 (most like MOT16-08) | | 85% |
+| MOT16-09 | | 85% |
 | MOT16-11 (moving camera) | | 64% |
 | Gaps of 1-10 / 11-20 / 21-40 frames | 1,050 / 536 / 1,713 | 58% / 76% / 49% |
 
@@ -207,7 +207,7 @@ sequence.
 
 | | |
 | --- | --- |
-| Sequence | **MOT16-08** (test split; static street-level camera) |
+| Sequence | **MOT16-08** (test split; stationary camera on a crowded pedestrian street) |
 | Target | **track ID 3**: grey hooded top, blue shoulder bag, black trousers with a white stripe |
 | Frames | 1 to 625 of 625 (20.8 s at 30 fps), **a box with the same ID in every frame** |
 | Occlusions | two, by passers-by; the track is rejoined by 2 stitches (gaps of 8 and 22 frames) |

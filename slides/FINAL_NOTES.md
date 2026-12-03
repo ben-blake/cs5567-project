@@ -65,7 +65,8 @@ Geethika will take you through the data.
 and seven test sequences without. We split the training set three ways. Four
 sequences, 04, 05, 10 and 13, train the detector and the Re-ID network.
 Three, 02, 09 and 11, are held out from all training, and every number in
-this talk is measured on those three. The test sequence is only used for the
+this talk is measured on those three, except the numbers about the test
+video itself. The test sequence is only used for the
 video, and nothing is fitted on it.
 
 For augmentation, the detector sees horizontal flips and colour jitter. The
@@ -126,8 +127,10 @@ Anything harder is left to the offline step, once the whole video is in.
 There, we join a track that ends to one that starts up to 60 frames later,
 but only if three things agree: appearance, predicted position, and size. We
 fill short gaps of up to 40 frames by interpolation, and those boxes are
-drawn dashed. All of these thresholds came from a search over 288
-configurations on the held-out sequences.
+drawn dashed. The five most important settings, the two online gates, the
+lost-track lifetime, the stitching threshold and the low-score pass, came
+from a search over 288 configurations on the held-out sequences. The rest we
+set by hand.
 
 **8. The fix that made it worse.** Why so cautious online? Because of the
 midterm. On MOT16-02 we had 176 IDs for 54 people, and there was a real bug:
@@ -146,7 +149,7 @@ The second turned out to be three different people under one ID. The metric
 hadn't told us that.
 
 So we built two measures for exactly that failure: tracks that end up on two
-people, and every stitch checked against ground truth. They pointed at the
+people, and every stitch we can check against ground truth. They pointed at the
 *online* tracker. With the midterm settings, 40 of 133 long tracks were
 shared between people, because a lost track stayed matchable for 30 frames
 and grabbed whoever walked into it. The Kalman filter brought that to 33,
@@ -184,8 +187,8 @@ only if every frame passes inspection. Target 3 passed. It has one ID in all
 625 frames, and every frame where they're visible shows the same person. The
 target is blocked twice, and both times the offline step rejoins the track.
 36 boxes are interpolated and drawn dashed. We checked how much to trust
-those: on held-out data, 56% land on the hidden person, and 85% on the scene
-most like this one.
+those: on held-out data, 56% of the ones we can check land on the hidden
+person, ranging from 49% to 85% by sequence.
 
 ---
 
@@ -242,7 +245,8 @@ frames the box is a real detection. In the other 36, the target is hidden or
 mostly hidden behind someone, or right at the edge of the frame, so there's
 nothing to detect, and the box is our estimate. It's drawn dashed and
 labelled on screen, we count it in the report, and we measured how good these
-estimates are: 56% on held-out data, 85% on the most similar scene. The ID is
+estimates are: 56% of the checkable ones on held-out data, from 49% to 85%
+by sequence. The ID is
 kept through two offline re-links, and we show both on slide 12.
 
 **How did you choose the target? Isn't that cherry-picking? (Sanjana)**
@@ -254,11 +258,10 @@ parameter was fitted on it. And our quantitative claims are on 94 held-out
 people, not on this one target.
 
 **Why MOT16-08? (Sanjana)**
-It's typical of the test set: a static street-level camera with normal
-density and lots of crossing. MOT16-01 is sparse, which would be too easy.
-MOT16-03 is a dense overhead crowd and MOT16-14 is filmed from a moving tram,
-which would be the hardest. It also resembles MOT16-09, one of our held-out
-sequences, so we have measured numbers for a similar scene.
+It's typical of the test set: a stationary camera on a crowded pedestrian
+street, with lots of crossing. MOT16-01 is sparse, which would be too easy.
+MOT16-03 is a dense night-time crowd from an elevated viewpoint and MOT16-14
+is filmed from a moving bus, which would be the hardest.
 
 **How do your numbers compare to the MOT16 leaderboard? (Sanjana)**
 They don't directly. The leaderboard scores the test set through the
@@ -309,9 +312,11 @@ to about 0.61. Better retrieval on its own didn't turn into better tracking,
 so we left it off.
 
 **Why a Kalman filter instead of the midterm's motion model? (Ben)**
-The midterm model just extrapolated a velocity, with no sense of how
-uncertain it was. The Kalman filter tracks its own uncertainty, which is what SORT
-uses, and its noise scales with box size, the way Deep SORT does it.
+At the midterm there was no motion model at all: a lost track's box just
+stayed where it was. A simple velocity model existed but was switched off,
+because on its own it didn't help. The Kalman filter predicts where the person
+should be and tracks its own uncertainty, with noise that scales with box
+size, the way Deep SORT does it.
 
 **How do you know your metrics are right? (Sanjana)**
 We use py-motmetrics, the standard implementation, with the benchmark's

@@ -235,7 +235,7 @@
         \item \textbf{Interpolate} gaps up to 40 frames, drawn \emph{dashed}.
       \end{itemize}
       \vspace{0.2em}
-      {\scriptsize Chosen by grid search, \TuneConfigs{} configurations, held-out sequences only.}
+      {\scriptsize Five of these chosen by grid search (\TuneConfigs{} configurations), held-out sequences only.}
   \end{columns}
 \end{frame}
 
@@ -274,12 +274,12 @@
       So we measured merges directly:
       \begin{itemize}
         \item \textbf{shared tracks}: one ID on two people;
-        \item \textbf{link precision}: every stitch checked against ground truth.
+        \item \textbf{link precision}: every checkable stitch tested against ground truth.
       \end{itemize}
     \column{0.46\textwidth}\small
-      \begin{alertblock}{The online tracker was the culprit}
+      \begin{alertblock}{The online tracker was the main culprit}
         \ImpureMidTracker{} long tracks shared between people. A lost track's
-        prediction drifted for 30 frames and took whatever it landed on.
+        frozen box stayed matchable for 30 frames and took whatever came near it.
       \end{alertblock}
       Kalman: \ImpureKalman. Tight gates: \textbf{\ImpureGates}.\\[0.3em]
       {\scriptsize Also tried ByteTrack's low-score pass: MOTA \MOTAFinal{} $\to$ \MOTALowPass. Disabled.}
@@ -322,9 +322,9 @@
       \TargetInterp{} boxes interpolated (dashed).
       \vspace{0.3em}
 
-      All \TargetFrames{} crops checked by eye.\\
-      {\scriptsize On held-out data, \InterpHit{} of dashed boxes are on the
-      hidden person (\InterpHitNine{} on the most similar scene).}
+      Every frame inspected; the target is the same person wherever visible.\\
+      {\scriptsize On held-out data, \InterpHit{} of checkable dashed boxes are on
+      the hidden person (\InterpHitTwo--\InterpHitNine{} by sequence).}
   \end{columns}
 \end{frame}
 
@@ -340,7 +340,7 @@
       \begin{itemize}
         \item Detection \DetectMsPerFrame\,ms, Re-ID \EmbedMsPerFrame\,ms,
               tracker \TrackerMsPerFrame\,ms per frame.
-        \item \PipelineFPS{} FPS end to end; laptop CPU \CPUSecPerFrame\,s/frame.
+        \item \PipelineFPS{} FPS end to end; laptop CPU detector alone \CPUSecPerFrame\,s/frame.
         \item Offline by design.
       \end{itemize}
       \textbf{Strengths}
@@ -351,7 +351,7 @@
     \column{0.49\textwidth}\small
       \textbf{Limitations}
       \begin{itemize}
-        \item \textbf{Merges remain}: stitches are \LinkPrecision{} correct.
+        \item \textbf{Merges remain}: checkable stitches are \LinkPrecision{} correct.
               A margin raises that to \MarginPrecision, but IDF1 falls to \MarginIDF.
         \item Re-ID is weak: rank-1 \RankOneResFinal.
         \item Recall caps crowds: \RecallFinalTwo{} on MOT16-02.

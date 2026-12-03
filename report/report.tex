@@ -51,8 +51,8 @@ those boxes are interpolated and are marked as such in the video. We also
 check our own claims: chosen on two held-out sequences and scored on the
 third, the tracker still reaches IDF1 \CVIDFOne{}; interpolated boxes land on
 the hidden person in \InterpHit{} of held-out cases; and \LinksWrong{} of
-\LinksKnown{} checkable tracklet links join two different people, because the
-re-identification embedding remains weak.
+\LinksKnown{} checkable tracklet links join two different people, which we
+attribute mainly to the still-weak re-identification embedding.
 \end{abstract}
 
 % ---------------------------------------------------------------------------
@@ -200,8 +200,9 @@ Each live track keeps its box, a Kalman filter, and a gallery of its last 30
 appearance embeddings. For each new frame:
 \begin{enumerate}
 \item \textbf{Predict.} A constant-velocity Kalman filter~\cite{kalman1960}
-  over box centre, aspect ratio and height, as in SORT~\cite{bewley2016sort},
-  with noise proportional to box height as in Deep SORT~\cite{wojke2017deepsort},
+  over box centre, aspect ratio and height, with noise proportional to box
+  height, as in Deep SORT~\cite{wojke2017deepsort} (SORT~\cite{bewley2016sort}
+  uses the same filter over centre, area and aspect ratio),
   predicts where each track should be.
 \item \textbf{Match.} Detections with score $\ge 0.7$ are matched to
   tracks by the Hungarian algorithm~\cite{kuhn1955hungarian} on the cost
@@ -244,7 +245,8 @@ dashed in the video and counted separately below.
 
 \textbf{Data split.} MOT16 has seven training sequences with ground truth and
 seven test sequences without. We hold out \textsc{02}, \textsc{09} and
-\textsc{11} (static elevated, static street-level and moving camera) from all
+\textsc{11} (a static camera over a large square, a static low-angle camera,
+and a moving camera) from all
 training and report every metric on them; the detector and Re-ID network
 train on \textsc{04}, \textsc{05}, \textsc{10} and \textsc{13}. The video is
 produced on a test sequence.
@@ -269,7 +271,7 @@ one person, we also report, for each ground-truth person, \emph{coverage}:
 the fraction of their frames in which a single predicted ID (the one that
 covers them most) is on them. Two further measures target identity merges.
 A track is \emph{shared} if it is matched for 30 or more frames and spends
-more than 10\% of them on a second person. A tracklet link is \emph{correct}
+more than 10\% of them on other people. A tracklet link is \emph{correct}
 if the person under the end of the earlier tracklet is the person under the
 start of the later one.
 
